@@ -13,15 +13,11 @@
 // Qt
 #include <QPainterPath>
 
-namespace Konsole {
-namespace LineBlockCharacters {
-
-enum LineType {
-    LtNone   = 0,
-    LtDouble = 1,
-    LtLight  = 2,
-    LtHeavy  = 3
-};
+namespace Konsole
+{
+namespace LineBlockCharacters
+{
+enum LineType { LtNone = 0, LtDouble = 1, LtLight = 2, LtHeavy = 3 };
 
 // PackedLineTypes is an 8-bit number representing types of 4 line character's lines. Each line is
 // represented by 2 bits. Lines order, starting from MSB: top, right, bottom, left.
@@ -30,6 +26,7 @@ static inline constexpr quint8 makePackedLineTypes(LineType top, LineType right,
     return (int(top) & 3) << 6 | (int(right) & 3) << 4 | (int(bottom) & 3) << 2 | (int(left) & 3);
 }
 
+/* clang-format off */
 static constexpr const quint8 PackedLineTypesLut[] = {
     //                  top       right     bottom    left
     makePackedLineTypes(LtNone  , LtLight , LtNone  , LtLight ), /* U+2500 ─ */
@@ -145,14 +142,13 @@ static constexpr const quint8 PackedLineTypesLut[] = {
     makePackedLineTypes(LtNone  , LtLight , LtNone  , LtHeavy ), /* U+257E ╾ */
     makePackedLineTypes(LtHeavy , LtNone  , LtLight , LtNone  ), /* U+257F ╿ */
 };
-
-
+/* clang-format on */
 
 // Bitwise rotate left
-template <typename T>
+template<typename T>
 inline static T rotateBitsLeft(T value, quint8 amount)
 {
-    static_assert (std::is_unsigned<T>(), "T must be unsigned type");
+    static_assert(std::is_unsigned<T>(), "T must be unsigned type");
     Q_ASSERT(amount < sizeof(value) * 8);
     return value << amount | value >> (sizeof(value) * 8 - amount);
 }
@@ -162,40 +158,37 @@ inline static const QPen pen(const QPainter &paint, uint lineWidth)
     return QPen(paint.pen().brush(), lineWidth, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin);
 }
 
-
-
 static inline uint lineWidth(uint fontWidth, bool heavy, bool bold)
 {
     static const qreal LightWidthToFontWidthRatio = 1.0 / 6.5;
     static const qreal HeavyHalfExtraToLightRatio = 1.0 / 3.0;
-    static const qreal BoldCoefficient            = 1.5;
+    static const qreal BoldCoefficient = 1.5;
 
     //        ▄▄▄▄▄▄▄ } heavyHalfExtraWidth  ⎫
     // ██████████████ } lightWidth           ⎬ heavyWidth
     //        ▀▀▀▀▀▀▀                        ⎭
     //  light  heavy
 
-    const qreal baseWidth           = fontWidth * LightWidthToFontWidthRatio;
-    const qreal boldCoeff           = bold ? BoldCoefficient : 1.0;
+    const qreal baseWidth = fontWidth * LightWidthToFontWidthRatio;
+    const qreal boldCoeff = bold ? BoldCoefficient : 1.0;
     // Unless font size is too small, make bold lines at least 1px wider than regular lines
-    const qreal minWidth            = bold && fontWidth >= 7 ? baseWidth + 1.0 : 1.0;
-    const uint  lightWidth          = qRound(qMax(baseWidth * boldCoeff, minWidth));
-    const uint  heavyHalfExtraWidth = qRound(qMax(lightWidth * HeavyHalfExtraToLightRatio, 1.0));
+    const qreal minWidth = bold && fontWidth >= 7 ? baseWidth + 1.0 : 1.0;
+    const uint lightWidth = qRound(qMax(baseWidth * boldCoeff, minWidth));
+    const uint heavyHalfExtraWidth = qRound(qMax(lightWidth * HeavyHalfExtraToLightRatio, 1.0));
 
     return heavy ? lightWidth + 2 * heavyHalfExtraWidth : lightWidth;
 }
 
 // Draws characters composed of straight solid lines
-static bool drawBasicLineCharacter(QPainter& paint, int x, int y, int w, int h, uchar code,
-                                   bool bold)
+static bool drawBasicLineCharacter(QPainter &paint, int x, int y, int w, int h, uchar code, bool bold)
 {
     quint8 packedLineTypes = code >= sizeof(PackedLineTypesLut) ? 0 : PackedLineTypesLut[code];
     if (packedLineTypes == 0) {
         return false;
     }
 
-    const uint lightLineWidth      = lineWidth(w, false, bold);
-    const uint heavyLineWidth      = lineWidth(w, true, bold);
+    const uint lightLineWidth = lineWidth(w, false, bold);
+    const uint heavyLineWidth = lineWidth(w, true, bold);
     // Distance from double line's parallel axis to each line's parallel axis
     const uint doubleLinesDistance = lightLineWidth;
 
@@ -206,25 +199,25 @@ static bool drawBasicLineCharacter(QPainter& paint, int x, int y, int w, int h, 
 
     // Pixel aligned center point
     const QPointF center = {
-        x + int(w/2) + 0.5 * (lightLineWidth % 2),
-        y + int(h/2) + 0.5 * (lightLineWidth % 2),
+        x + int(w / 2) + 0.5 * (lightLineWidth % 2),
+        y + int(h / 2) + 0.5 * (lightLineWidth % 2),
     };
 
     // Lines starting points, on the cell edges
     const QPointF origin[] = {
-        QPointF(center.x(), y             ),
-        QPointF(x+w       , center.y()    ),
-        QPointF(center.x(), y+h           ),
-        QPointF(x         , center.y()    ),
+        QPointF(center.x(), y),
+        QPointF(x + w, center.y()),
+        QPointF(center.x(), y + h),
+        QPointF(x, center.y()),
     };
     // Unit vectors with directions from center to the line's origin point
     static const QPointF dir[] = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
 
-    const auto removeLineType = [&packedLineTypes](quint8 lineId)->void {
+    const auto removeLineType = [&packedLineTypes](quint8 lineId) -> void {
         lineId = LinesNum - 1 - lineId % LinesNum;
         packedLineTypes &= ~(3 << (2 * lineId));
     };
-    const auto getLineType = [&packedLineTypes](quint8 lineId)->LineType {
+    const auto getLineType = [&packedLineTypes](quint8 lineId) -> LineType {
         lineId = LinesNum - 1 - lineId % LinesNum;
         return LineType(packedLineTypes >> 2 * lineId & 3);
     };
@@ -232,7 +225,7 @@ static bool drawBasicLineCharacter(QPainter& paint, int x, int y, int w, int h, 
     QPainterPath lightPath; // PainterPath for light lines (Painter Path Light)
     QPainterPath heavyPath; // PainterPath for heavy lines (Painter Path Heavy)
     // Returns ppl or pph depending on line type
-    const auto pathForLine = [&](quint8 lineId) -> QPainterPath& {
+    const auto pathForLine = [&](quint8 lineId) -> QPainterPath & {
         Q_ASSERT(getLineType(lineId) != LtNone);
         return getLineType(lineId) == LtHeavy ? heavyPath : lightPath;
     };
@@ -240,10 +233,9 @@ static bool drawBasicLineCharacter(QPainter& paint, int x, int y, int w, int h, 
     // Process all single up-down/left-right lines for every character that has them. Doing it here
     // reduces amount of combinations below.
     // Fully draws: ╋ ╂ ┃ ┿ ┼ │ ━ ─
-    for (unsigned int topIndex = 0; topIndex < LinesNum/2; topIndex++) {
+    for (unsigned int topIndex = 0; topIndex < LinesNum / 2; topIndex++) {
         unsigned iB = (topIndex + 2) % LinesNum;
-        const bool isSingleLine = (getLineType(topIndex) == LtLight
-                                || getLineType(topIndex) == LtHeavy);
+        const bool isSingleLine = (getLineType(topIndex) == LtLight || getLineType(topIndex) == LtHeavy);
         if (isSingleLine && getLineType(topIndex) == getLineType(iB)) {
             pathForLine(topIndex).moveTo(origin[topIndex]);
             pathForLine(topIndex).lineTo(origin[iB]);
@@ -265,9 +257,9 @@ static bool drawBasicLineCharacter(QPainter& paint, int x, int y, int w, int h, 
             basePackedLineTypes = rotatedPackedLineTypes;
         }
     }
-    uint rightIndex  = (topIndex + 1) % LinesNum;
+    uint rightIndex = (topIndex + 1) % LinesNum;
     uint bottomIndex = (topIndex + 2) % LinesNum;
-    uint leftIndex   = (topIndex + 3) % LinesNum;
+    uint leftIndex = (topIndex + 3) % LinesNum;
 
     // Common paths
     const auto drawDoubleUpRightShorterLine = [&](quint8 top, quint8 right) { // ╚
@@ -282,38 +274,38 @@ static bool drawBasicLineCharacter(QPainter& paint, int x, int y, int w, int h, 
     };
 
     switch (basePackedLineTypes) {
-    case makePackedLineTypes(LtHeavy , LtNone  , LtLight , LtNone  ): // ╿ ; ╼ ╽ ╾ ╊ ╇ ╉ ╈ ╀ ┾ ╁ ┽
+    case makePackedLineTypes(LtHeavy, LtNone, LtLight, LtNone): // ╿ ; ╼ ╽ ╾ ╊ ╇ ╉ ╈ ╀ ┾ ╁ ┽
         lightPath.moveTo(origin[bottomIndex]);
         lightPath.lineTo(center + dir[topIndex] * lightLineWidth / 2.0);
         Q_FALLTHROUGH();
-    case makePackedLineTypes(LtHeavy , LtNone  , LtNone  , LtNone  ): // ╹ ; ╺ ╻ ╸ ┻ ┣ ┳ ┫ ┸ ┝ ┰ ┥
-    case makePackedLineTypes(LtLight , LtNone  , LtNone  , LtNone  ): // ╵ ; ╶ ╷ ╴ ┷ ┠ ┯ ┨ ┴ ├ ┬ ┤
+    case makePackedLineTypes(LtHeavy, LtNone, LtNone, LtNone): // ╹ ; ╺ ╻ ╸ ┻ ┣ ┳ ┫ ┸ ┝ ┰ ┥
+    case makePackedLineTypes(LtLight, LtNone, LtNone, LtNone): // ╵ ; ╶ ╷ ╴ ┷ ┠ ┯ ┨ ┴ ├ ┬ ┤
         pathForLine(topIndex).moveTo(origin[topIndex]);
         pathForLine(topIndex).lineTo(center);
         break;
 
-    case makePackedLineTypes(LtHeavy , LtHeavy , LtLight , LtLight ): // ╄ ; ╃ ╆ ╅
+    case makePackedLineTypes(LtHeavy, LtHeavy, LtLight, LtLight): // ╄ ; ╃ ╆ ╅
         drawUpRight(bottomIndex, leftIndex);
         Q_FALLTHROUGH();
-    case makePackedLineTypes(LtHeavy , LtHeavy , LtNone  , LtNone  ): // ┗ ; ┛ ┏ ┓
-    case makePackedLineTypes(LtLight , LtLight , LtNone  , LtNone  ): // └ ; ┘ ┌ ┐
+    case makePackedLineTypes(LtHeavy, LtHeavy, LtNone, LtNone): // ┗ ; ┛ ┏ ┓
+    case makePackedLineTypes(LtLight, LtLight, LtNone, LtNone): // └ ; ┘ ┌ ┐
         drawUpRight(topIndex, rightIndex);
         break;
 
-    case makePackedLineTypes(LtHeavy , LtLight , LtNone  , LtNone  ): // ┖ ; ┙ ┍ ┒
+    case makePackedLineTypes(LtHeavy, LtLight, LtNone, LtNone): // ┖ ; ┙ ┍ ┒
         qSwap(leftIndex, rightIndex);
         Q_FALLTHROUGH();
-    case makePackedLineTypes(LtHeavy , LtNone  , LtNone  , LtLight ): // ┚ ; ┕ ┎ ┑
+    case makePackedLineTypes(LtHeavy, LtNone, LtNone, LtLight): // ┚ ; ┕ ┎ ┑
         lightPath.moveTo(origin[leftIndex]);
         lightPath.lineTo(center);
         heavyPath.moveTo(origin[topIndex]);
         heavyPath.lineTo(center + dir[bottomIndex] * lightLineWidth / 2.0);
         break;
 
-    case makePackedLineTypes(LtLight , LtDouble, LtNone  , LtNone  ): // ╘ ; ╜ ╓ ╕
+    case makePackedLineTypes(LtLight, LtDouble, LtNone, LtNone): // ╘ ; ╜ ╓ ╕
         qSwap(leftIndex, rightIndex);
         Q_FALLTHROUGH();
-    case makePackedLineTypes(LtLight , LtNone  , LtNone  , LtDouble): // ╛ ; ╙ ╒ ╖
+    case makePackedLineTypes(LtLight, LtNone, LtNone, LtDouble): // ╛ ; ╙ ╒ ╖
         lightPath.moveTo(origin[topIndex]);
         lightPath.lineTo(center + dir[bottomIndex] * doubleLinesDistance);
         lightPath.lineTo(origin[leftIndex] + dir[bottomIndex] * doubleLinesDistance);
@@ -321,39 +313,39 @@ static bool drawBasicLineCharacter(QPainter& paint, int x, int y, int w, int h, 
         lightPath.lineTo(center - dir[bottomIndex] * doubleLinesDistance);
         break;
 
-    case makePackedLineTypes(LtHeavy , LtHeavy , LtLight , LtNone  ): // ┡ ; ┹ ┪ ┲
+    case makePackedLineTypes(LtHeavy, LtHeavy, LtLight, LtNone): // ┡ ; ┹ ┪ ┲
         qSwap(leftIndex, bottomIndex);
         qSwap(rightIndex, topIndex);
         Q_FALLTHROUGH();
-    case makePackedLineTypes(LtHeavy , LtHeavy , LtNone  , LtLight ): // ┺ ; ┩ ┢ ┱
+    case makePackedLineTypes(LtHeavy, LtHeavy, LtNone, LtLight): // ┺ ; ┩ ┢ ┱
         drawUpRight(topIndex, rightIndex);
         lightPath.moveTo(origin[leftIndex]);
         lightPath.lineTo(center);
         break;
 
-    case makePackedLineTypes(LtHeavy , LtLight , LtLight , LtNone  ): // ┞ ; ┵ ┧ ┮
+    case makePackedLineTypes(LtHeavy, LtLight, LtLight, LtNone): // ┞ ; ┵ ┧ ┮
         qSwap(leftIndex, rightIndex);
         Q_FALLTHROUGH();
-    case makePackedLineTypes(LtHeavy , LtNone  , LtLight , LtLight ): // ┦ ; ┶ ┟ ┭
+    case makePackedLineTypes(LtHeavy, LtNone, LtLight, LtLight): // ┦ ; ┶ ┟ ┭
         heavyPath.moveTo(origin[topIndex]);
         heavyPath.lineTo(center + dir[bottomIndex] * lightLineWidth / 2.0);
         drawUpRight(bottomIndex, leftIndex);
         break;
 
-    case makePackedLineTypes(LtLight , LtDouble, LtNone  , LtDouble): // ╧ ; ╟ ╢ ╤
+    case makePackedLineTypes(LtLight, LtDouble, LtNone, LtDouble): // ╧ ; ╟ ╢ ╤
         lightPath.moveTo(origin[topIndex]);
         lightPath.lineTo(center - dir[bottomIndex] * doubleLinesDistance);
         qSwap(leftIndex, bottomIndex);
         qSwap(rightIndex, topIndex);
         Q_FALLTHROUGH();
-    case makePackedLineTypes(LtDouble, LtNone  , LtDouble, LtNone  ): // ║ ; ╫ ═ ╪
+    case makePackedLineTypes(LtDouble, LtNone, LtDouble, LtNone): // ║ ; ╫ ═ ╪
         lightPath.moveTo(origin[topIndex] + dir[leftIndex] * doubleLinesDistance);
         lightPath.lineTo(origin[bottomIndex] + dir[leftIndex] * doubleLinesDistance);
         lightPath.moveTo(origin[topIndex] + dir[rightIndex] * doubleLinesDistance);
         lightPath.lineTo(origin[bottomIndex] + dir[rightIndex] * doubleLinesDistance);
         break;
 
-    case makePackedLineTypes(LtDouble, LtNone  , LtNone  , LtNone  ): // ╨ ; ╞ ╥ ╡
+    case makePackedLineTypes(LtDouble, LtNone, LtNone, LtNone): // ╨ ; ╞ ╥ ╡
         lightPath.moveTo(origin[topIndex] + dir[leftIndex] * doubleLinesDistance);
         lightPath.lineTo(center + dir[leftIndex] * doubleLinesDistance);
         lightPath.moveTo(origin[topIndex] + dir[rightIndex] * doubleLinesDistance);
@@ -367,14 +359,14 @@ static bool drawBasicLineCharacter(QPainter& paint, int x, int y, int w, int h, 
         drawDoubleUpRightShorterLine(bottomIndex, leftIndex);
         break;
 
-    case makePackedLineTypes(LtDouble, LtDouble, LtDouble, LtNone  ): // ╠ ; ╩ ╣ ╦
+    case makePackedLineTypes(LtDouble, LtDouble, LtDouble, LtNone): // ╠ ; ╩ ╣ ╦
         lightPath.moveTo(origin[topIndex] + dir[leftIndex] * doubleLinesDistance);
         lightPath.lineTo(origin[bottomIndex] + dir[leftIndex] * doubleLinesDistance);
         drawDoubleUpRightShorterLine(topIndex, rightIndex);
         drawDoubleUpRightShorterLine(bottomIndex, rightIndex);
         break;
 
-    case makePackedLineTypes(LtDouble, LtDouble, LtNone  , LtNone  ): // ╚ ; ╝ ╔ ╗
+    case makePackedLineTypes(LtDouble, LtDouble, LtNone, LtNone): // ╚ ; ╝ ╔ ╗
         lightPath.moveTo(origin[topIndex] + dir[leftIndex] * doubleLinesDistance);
         lightPath.lineTo(center + (dir[leftIndex] + dir[bottomIndex]) * doubleLinesDistance);
         lightPath.lineTo(origin[rightIndex] + dir[bottomIndex] * doubleLinesDistance);
@@ -393,8 +385,7 @@ static bool drawBasicLineCharacter(QPainter& paint, int x, int y, int w, int h, 
     return true;
 }
 
-static inline bool drawDashedLineCharacter(QPainter &paint, int x, int y, int w, int h, uchar code,
-                                           bool bold)
+static inline bool drawDashedLineCharacter(QPainter &paint, int x, int y, int w, int h, uchar code, bool bold)
 {
     if (!((0x04 <= code && code <= 0x0B) || (0x4C <= code && code <= 0x4F))) {
         return false;
@@ -408,25 +399,26 @@ static inline bool drawDashedLineCharacter(QPainter &paint, int x, int y, int w,
 
     // Pixel aligned center point
     const QPointF center = {
-        int(x + w/2.0) + 0.5 * (lightLineWidth%2),
-        int(y + h/2.0) + 0.5 * (lightLineWidth%2),
+        int(x + w / 2.0) + 0.5 * (lightLineWidth % 2),
+        int(y + h / 2.0) + 0.5 * (lightLineWidth % 2),
     };
 
-    const qreal halfGapH   = qMax(w / 20.0, 0.5);
-    const qreal halfGapV   = qMax(h / 26.0, 0.5);
+    const qreal halfGapH = qMax(w / 20.0, 0.5);
+    const qreal halfGapV = qMax(h / 26.0, 0.5);
     // For some reason vertical double dash has bigger gap
     const qreal halfGapDDV = qMax(h / 14.0, 0.5);
 
     static const int LinesNumMax = 4;
 
-    enum Orientation {Horizontal, Vertical};
+    enum Orientation { Horizontal, Vertical };
     struct {
-        int         linesNum;
+        int linesNum;
         Orientation orientation;
-        QPen        pen;
-        qreal       halfGap;
+        QPen pen;
+        qreal halfGap;
     } lineProps;
 
+    /* clang-format off */
     switch (code) {
     case 0x4C: lineProps = {2, Horizontal, lightPen, halfGapH  }; break; // ╌
     case 0x4D: lineProps = {2, Horizontal, heavyPen, halfGapH  }; break; // ╍
@@ -441,21 +433,20 @@ static inline bool drawDashedLineCharacter(QPainter &paint, int x, int y, int w,
     case 0x0A: lineProps = {4, Vertical  , lightPen, halfGapV  }; break; // ┊
     case 0x0B: lineProps = {4, Vertical  , heavyPen, halfGapV  }; break; // ┋
     }
+    /* clang-format on */
 
     Q_ASSERT(lineProps.linesNum <= LinesNumMax);
     const int size = (lineProps.orientation == Horizontal ? w : h);
-    const int pos  = (lineProps.orientation == Horizontal ? x : y);
+    const int pos = (lineProps.orientation == Horizontal ? x : y);
     QLineF lines[LinesNumMax];
 
     for (int i = 0; i < lineProps.linesNum; i++) {
-        const qreal start = pos + qreal(size * (i  )) / lineProps.linesNum;
-        const qreal end   = pos + qreal(size * (i+1)) / lineProps.linesNum;
+        const qreal start = pos + qreal(size * (i)) / lineProps.linesNum;
+        const qreal end = pos + qreal(size * (i + 1)) / lineProps.linesNum;
         if (lineProps.orientation == Horizontal) {
-            lines[i] = QLineF{start + lineProps.halfGap, center.y(),
-                              end   - lineProps.halfGap, center.y()};
+            lines[i] = QLineF{start + lineProps.halfGap, center.y(), end - lineProps.halfGap, center.y()};
         } else {
-            lines[i] = QLineF{center.x(), start + lineProps.halfGap,
-                              center.x(), end   - lineProps.halfGap};
+            lines[i] = QLineF{center.x(), start + lineProps.halfGap, center.x(), end - lineProps.halfGap};
         }
     }
 
@@ -468,8 +459,7 @@ static inline bool drawDashedLineCharacter(QPainter &paint, int x, int y, int w,
     return true;
 }
 
-static inline bool drawRoundedCornerLineCharacter(QPainter &paint, int x, int y, int w, int h,
-                                                  uchar code, bool bold)
+static inline bool drawRoundedCornerLineCharacter(QPainter &paint, int x, int y, int w, int h, uchar code, bool bold)
 {
     if (!(0x6D <= code && code <= 0x70)) {
         return false;
@@ -480,8 +470,8 @@ static inline bool drawRoundedCornerLineCharacter(QPainter &paint, int x, int y,
 
     // Pixel aligned center point
     const QPointF center = {
-        int(x + w/2.0) + 0.5 * (lightLineWidth%2),
-        int(y + h/2.0) + 0.5 * (lightLineWidth%2),
+        int(x + w / 2.0) + 0.5 * (lightLineWidth % 2),
+        int(y + h / 2.0) + 0.5 * (lightLineWidth % 2),
     };
 
     const int r = w * 3 / 8;
@@ -518,8 +508,7 @@ static inline bool drawRoundedCornerLineCharacter(QPainter &paint, int x, int y,
     return true;
 }
 
-static inline bool drawDiagonalLineCharacter(QPainter &paint, int x, int y, int w, int h,
-                                             uchar code, bool bold)
+static inline bool drawDiagonalLineCharacter(QPainter &paint, int x, int y, int w, int h, uchar code, bool bold)
 {
     if (!(0x71 <= code && code <= 0x73)) {
         return false;
@@ -529,8 +518,8 @@ static inline bool drawDiagonalLineCharacter(QPainter &paint, int x, int y, int 
     const auto lightPen = pen(paint, lightLineWidth);
 
     const QLineF lines[] = {
-        QLineF(x+w, y, x  , y+h), // '/'
-        QLineF(x  , y, x+w, y+h), // '\'
+        QLineF(x + w, y, x, y + h), // '/'
+        QLineF(x, y, x + w, y + h), // '\'
     };
 
     const auto origPen = paint.pen();
@@ -552,8 +541,7 @@ static inline bool drawDiagonalLineCharacter(QPainter &paint, int x, int y, int 
     return true;
 }
 
-static inline bool drawBlockCharacter(QPainter &paint, int x, int y, int w, int h, uchar code,
-                                      bool bold)
+static inline bool drawBlockCharacter(QPainter &paint, int x, int y, int w, int h, uchar code, bool bold)
 {
     Q_UNUSED(bold)
 
@@ -561,8 +549,8 @@ static inline bool drawBlockCharacter(QPainter &paint, int x, int y, int w, int 
 
     // Center point
     const QPointF center = {
-        x + w/2.0,
-        y + h/2.0,
+        x + w / 2.0,
+        y + h / 2.0,
     };
 
     // Default rect fills entire cell
@@ -586,10 +574,10 @@ static inline bool drawBlockCharacter(QPainter &paint, int x, int y, int w, int 
     // Combinations of quarter squares
     // LEFT ONE EIGHTH BLOCK to QUADRANT UPPER RIGHT AND LOWER LEFT AND LOWER RIGHT
     if (code >= 0x96 && code <= 0x9F) {
-        const QRectF upperLeft (x         , y         , w/2.0, h/2.0);
-        const QRectF upperRight(center.x(), y         , w/2.0, h/2.0);
-        const QRectF lowerLeft (x         , center.y(), w/2.0, h/2.0);
-        const QRectF lowerRight(center.x(), center.y(), w/2.0, h/2.0);
+        const QRectF upperLeft(x, y, w / 2.0, h / 2.0);
+        const QRectF upperRight(center.x(), y, w / 2.0, h / 2.0);
+        const QRectF lowerLeft(x, center.y(), w / 2.0, h / 2.0);
+        const QRectF lowerRight(center.x(), center.y(), w / 2.0, h / 2.0);
 
         QPainterPath path;
 
@@ -644,34 +632,32 @@ static inline bool drawBlockCharacter(QPainter &paint, int x, int y, int w, int 
     QBrush mediumShade;
     QBrush darkShade;
     if (paint.testRenderHint(QPainter::Antialiasing)) {
-        lightShade  = QColor(color.red(), color.green(), color.blue(), 64);
+        lightShade = QColor(color.red(), color.green(), color.blue(), 64);
         mediumShade = QColor(color.red(), color.green(), color.blue(), 128);
-        darkShade   = QColor(color.red(), color.green(), color.blue(), 192);
+        darkShade = QColor(color.red(), color.green(), color.blue(), 192);
     } else {
-        lightShade  = QBrush(color, Qt::Dense6Pattern);
+        lightShade = QBrush(color, Qt::Dense6Pattern);
         mediumShade = QBrush(color, Qt::Dense4Pattern);
-        darkShade   = QBrush(color, Qt::Dense2Pattern);
+        darkShade = QBrush(color, Qt::Dense2Pattern);
     }
     // And the random stuff
     switch (code) {
     case 0x80: // Top half block
-        rect.setHeight(h/2.0);
+        rect.setHeight(h / 2.0);
         paint.fillRect(rect, color);
         return true;
     case 0x90: // Right half block
-        rect.moveLeft(center.x());
+        rect.setX(center.x());
         paint.fillRect(rect, color);
         return true;
     case 0x94: // Top one eighth block
-        rect.setHeight(h/8.0);
+        rect.setHeight(h / 8.0);
         paint.fillRect(rect, color);
         return true;
-    case 0x95: { // Right one eighth block
-            const qreal width = 7 * w / 8.0;
-            rect.moveLeft(x + width);
-            paint.fillRect(rect, color);
-            return true;
-        }
+    case 0x95: // Right one eighth block
+        rect.setX(x + 7 * w / 8.0);
+        paint.fillRect(rect, color);
+        return true;
     case 0x91: // Light shade
         paint.fillRect(rect, lightShade);
         return true;
@@ -687,22 +673,199 @@ static inline bool drawBlockCharacter(QPainter &paint, int x, int y, int w, int 
     }
 }
 
-void draw(QPainter &paint, const QRect &cellRect, const QChar &chr, bool bold)
+static inline bool drawLegacyCharacter(QPainter &paint, int x, int y, int w, int h, uint code, bool bold)
+{
+    Q_UNUSED(bold)
+    QPainterPath path;
+    const QColor color = paint.pen().color();
+
+    if (code >= 0x13c && code <= 0x16f) {
+        // Smooth mosaic terminal graphic characters
+        QVector<QPointF> points(13);
+        for (int i = 0; i < 12; i++) {
+            qreal px = x + (i >> 2) * w / 2.0;
+            qreal py = y + (3 - (i & 3)) * h / 3.0;
+            points[i] = QPointF(px, py);
+        }
+        points[12] = QPointF(x + w / 2.0, y + h / 2.0);
+        QList<std::string> chars = {
+            "014",   "018",   "024",   "028",   "034",  "027;8", "02;8",  "017;8", // 0x1fb3c - 0x1fb43
+            "01;8",  "07;8",  "01:8",  "498",   "098",  "4:8",   "0:8",   "4;8", // 44 - 4b
+            "037:8", "03:8",  "03798", "0398",  "0378", "0298",  "13;84", "13;8", // 4c - 53
+            "23;84", "23;8",  "3;84",  "237",   "23;",  "137",   "13;",   "037", // 54 - 5b
+            "13;:",  "03;94", "03;9",  "03;:4", // 5c-5f
+            "03;:",  "03;4",  "7;:",   "3;:",   "7;9",  "3;9",   "7;8",   "23;9", // 60-67
+            "0<3;8", "03<;8", "03;<8", "03;8<", "03<",  "3;<",   "<;8",   "0<8" // 68-6f
+        };
+        std::string str = chars[code - 0x13c];
+        QVector<QPointF> vec;
+        for (uint i = 0; i < str.length(); i++) {
+            vec.append(points[str[i] - '0']);
+        }
+        path.addPolygon(QPolygonF(vec));
+        paint.fillPath(path, color);
+        return true;
+    }
+    if (code >= 0x170 && code <= 0x175) {
+        // Vertical eighths
+        path.addRect(QRectF(x + (code - 0x16f) * w / 8.0, y, w / 8.0, h));
+        paint.fillPath(path, color);
+        return true;
+    }
+    if (code >= 0x176 && code <= 0x17b) {
+        // Horizontal eighths
+        path.addRect(QRectF(x, y + (code - 0x175) * h / 8.0, w, h / 8.0));
+        paint.fillPath(path, color);
+        return true;
+    }
+    if (code >= 0x17c && code <= 0x17f) {
+        // Corner eighths
+        qreal y1 = y;
+        qreal y2 = y;
+        if (code == 0x17c || code == 0x17f) {
+            y1 += 7 * h / 8.0;
+        } else {
+            y2 += h / 8.0;
+        }
+        qreal x1 = x;
+        if (code > 0x17d) {
+            x1 += 7 * w / 8.0;
+        }
+        path.addRect(QRectF(x, y1, w, h / 8.0));
+        path.addRect(QRectF(x1, y2, w / 8.0, 7 * h / 8.0));
+        paint.fillPath(path, color);
+        return true;
+    }
+    if (code == 0x180) {
+        // Horizontal eighths 18
+        path.addRect(QRectF(x, y, w, h / 8.0));
+        path.addRect(QRectF(x, y + 7 * h / 8.0, w, h / 8.0));
+        paint.fillPath(path, color);
+        return true;
+    }
+    if (code == 0x181) {
+        // Horizontal eighths 1358
+        path.addRect(QRectF(x, y, w, h / 8.0));
+        path.addRect(QRectF(x, y + 2 * h / 8.0, w, h / 8.0));
+        path.addRect(QRectF(x, y + 4 * h / 8.0, w, h / 8.0));
+        path.addRect(QRectF(x, y + 7 * h / 8.0, w, h / 8.0));
+        paint.fillPath(path, color);
+        return true;
+    }
+    if (code >= 0x182 && code <= 0x186) {
+        // Horizontal upper 2,3,5,6,7 eighths
+        int hs[5] = {2, 3, 5, 6, 7};
+        path.addRect(QRectF(x, y, w, hs[code - 0x182] * h / 8.0));
+        paint.fillPath(path, color);
+        return true;
+    }
+    if (code >= 0x187 && code <= 0x18b) {
+        // Vertical right 2,3,5,6,7 eighths
+        int hs[5] = {2, 3, 5, 6, 7};
+        path.addRect(QRectF(x + (8 - hs[code - 0x187]) * w / 8.0, y, hs[code - 0x187] * w / 8.0, h));
+        paint.fillPath(path, color);
+        return true;
+    }
+
+    if (code >= 0x128) {
+        code += 1;
+    }
+    if (code >= 0x114) {
+        code += 1;
+    }
+    code += 1;
+
+    // Center point
+    const QPointF center = {
+        x + w / 2.0,
+        y + h / 2.0,
+    };
+
+    // Default rect fills entire cell
+    QRectF rect(x, y, w, h);
+    if (code <= 0x13f) {
+        const QRectF upperLeft(x, y, w / 2.0, h / 3.0);
+        const QRectF upperRight(center.x(), y, w / 2.0, h / 3.0);
+        const QRectF midLeft(x, y + h / 3.0, w / 2.0, h / 3.0);
+        const QRectF midRight(center.x(), y + h / 3.0, w / 2.0, h / 3.0);
+        const QRectF lowerLeft(x, y + 2.0 * h / 3.0, w / 2.0, h / 3.0);
+        const QRectF lowerRight(center.x(), y + 2.0 * h / 3.0, w / 2.0, h / 3.0);
+
+        if (code & 0x01) {
+            path.addRect(upperLeft);
+        }
+        if (code & 0x02) {
+            path.addRect(upperRight);
+        }
+        if (code & 0x04) {
+            path.addRect(midLeft);
+        }
+        if (code & 0x08) {
+            path.addRect(midRight);
+        }
+        if (code & 0x10) {
+            path.addRect(lowerLeft);
+        }
+        if (code & 0x20) {
+            path.addRect(lowerRight);
+        }
+
+        paint.fillPath(path, color);
+        return true;
+    }
+    return false;
+}
+
+static inline bool drawBrailleCharacter(QPainter &paint, int x, int y, int w, int h, uint code, bool bold)
+{
+    Q_UNUSED(bold)
+    QPainterPath path;
+    const QColor color = paint.pen().color();
+    const QRectF rects[8] = {QRectF(x, y, w / 2.0, h / 4.0),
+                             QRectF(x, y + h / 4.0, w / 2.0, h / 4.0),
+                             QRectF(x, y + h / 2.0, w / 2.0, h / 4.0),
+                             QRectF(x + w / 2.0, y, w / 2.0, h / 4.0),
+                             QRectF(x + w / 2.0, y + h / 4.0, w / 2.0, h / 4.0),
+                             QRectF(x + w / 2.0, y + h / 2.0, w / 2.0, h / 4.0),
+                             QRectF(x, y + 3.0 * h / 4.0, w / 2.0, h / 4.0),
+                             QRectF(x + w / 2.0, y + 3.0 * h / 4.0, w / 2.0, h / 4.0)};
+
+    for (int i = 0; i < 8; i++) {
+        if (code & (0x01 << i)) {
+            path.addRect(rects[i]);
+        }
+    }
+
+    paint.fillPath(path, color);
+    return true;
+}
+
+void draw(QPainter &paint, const QRect &cellRect, const uint &chr, bool bold)
 {
     static const ushort FirstBoxDrawingCharacterCodePoint = 0x2500;
-    const uchar code = chr.unicode() - FirstBoxDrawingCharacterCodePoint;
+    static const ushort FirstBrailleCodePoint = 0x2800;
+    static const uint FirstLegacyCharacterCodePoint = 0x1fb00;
+    uint code;
 
     int x = cellRect.x();
     int y = cellRect.y();
     int w = cellRect.width();
     int h = cellRect.height();
 
+    if (chr >= FirstLegacyCharacterCodePoint) {
+        drawLegacyCharacter(paint, x, y, w, h, chr - FirstLegacyCharacterCodePoint + 0x100, bold);
+        return;
+    } else if (chr >= FirstBrailleCodePoint) {
+        drawBrailleCharacter(paint, x, y, w, h, chr - FirstBrailleCodePoint, bold);
+        return;
+    } else {
+        code = chr - FirstBoxDrawingCharacterCodePoint;
+    }
+
     // Each function below returns true when it has drawn the character, false otherwise.
-    drawBasicLineCharacter(paint, x, y, w, h, code, bold)
-            || drawDashedLineCharacter(paint, x, y, w, h, code, bold)
-            || drawRoundedCornerLineCharacter(paint, x, y, w, h, code, bold)
-            || drawDiagonalLineCharacter(paint, x, y, w, h, code, bold)
-            || drawBlockCharacter(paint, x, y, w, h, code, bold);
+    drawBasicLineCharacter(paint, x, y, w, h, code, bold) || drawDashedLineCharacter(paint, x, y, w, h, code, bold)
+        || drawRoundedCornerLineCharacter(paint, x, y, w, h, code, bold) || drawDiagonalLineCharacter(paint, x, y, w, h, code, bold)
+        || drawBlockCharacter(paint, x, y, w, h, code, bold);
 }
 
 } // namespace LineBlockCharacters

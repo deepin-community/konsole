@@ -20,7 +20,8 @@ class QPoint;
 class QToolButton;
 class QMenu;
 
-namespace Konsole {
+namespace Konsole
+{
 class ViewProperties;
 class ViewManager;
 class TabbedViewContainer;
@@ -86,8 +87,7 @@ public:
     /** Changes the active view to the last view */
     void activateLastView();
 
-    void setCss(const QString& styleSheet = QString());
-    void setCssFromFile(const QUrl& url);
+    void setCssFromFile(const QUrl &url);
 
     ViewSplitter *activeViewSplitter();
     /**
@@ -99,7 +99,7 @@ public:
         /** Moves the view to the left. */
         MoveViewLeft,
         /** Moves the view to the right. */
-        MoveViewRight
+        MoveViewRight,
     };
 
     /**
@@ -114,9 +114,10 @@ public:
     /** Sets the menu to be shown when the new view button is clicked.
      * Only valid if the QuickNewView feature is enabled.
      * The default implementation does nothing. */
-    // TODO: Reenable this later.
+    // TODO: Re-enable this later.
     //    void setNewViewMenu(QMenu *menu);
     void renameTab(int index);
+    void searchTabs();
     ViewManager *connectedViewManager();
     void currentTabChanged(int index);
     void closeCurrentTab();
@@ -128,12 +129,15 @@ public:
     void moveTabToWindow(int index, QWidget *window);
 
     void toggleMaximizeCurrentTerminal();
+    void toggleZoomMaximizeCurrentTerminal();
     /* return the widget(int index) casted to TerminalDisplay*
      *
      * The only thing that this class holds are TerminalDisplays, so
      * this is the only thing that should be used to retrieve widgets.
      */
     ViewSplitter *viewSplitterAt(int index);
+
+    ViewSplitter *findSplitter(int id);
 
     /**
      * Returns the number of split views (i.e. TerminalDisplay widgets)
@@ -153,13 +157,13 @@ public:
         /** Put newly created tab at the end. */
         PutNewTabAtTheEnd = 0,
         /** Put newly created tab right after current tab. */
-        PutNewTabAfterCurrentTab = 1
+        PutNewTabAfterCurrentTab = 1,
     };
 
     void setNavigationBehavior(int behavior);
-    void terminalDisplayDropped(TerminalDisplay* terminalDisplay);
+    void terminalDisplayDropped(TerminalDisplay *terminalDisplay);
 
-    void moveToNewTab(TerminalDisplay* display);
+    void moveToNewTab(TerminalDisplay *display);
 
     QSize sizeHint() const override;
 
@@ -202,7 +206,7 @@ Q_SIGNALS:
     /** set the color tab */
     void setColor(int index, const QColor &color);
 
-    /** remve the color tab */
+    /** remove the color tab */
     void removeColor(int idx);
 
 protected:
@@ -213,32 +217,40 @@ protected:
 private Q_SLOTS:
     void viewDestroyed(QObject *view);
     void konsoleConfigChanged();
+    void activateView(const QString &xdgActivationToken);
 
 private:
     void forgetView();
 
     struct TabIconState {
-        TabIconState(): readOnly(false), broadcast(false), notification(Session::NoNotification) {}
+        TabIconState()
+            : readOnly(false)
+            , broadcast(false)
+            , notification(Session::NoNotification)
+        {
+        }
 
         bool readOnly;
         bool broadcast;
         Session::Notification notification;
 
-        bool isAnyStateActive() const {
+        bool isAnyStateActive() const
+        {
             return readOnly || broadcast || (notification != Session::NoNotification);
         }
     };
+
+    bool _stylesheetSet = false;
 
     QHash<const QWidget *, TabIconState> _tabIconState;
     ViewManager *_connectedViewManager;
     QMenu *_contextPopupMenu;
     QToolButton *_newTabButton;
+    QToolButton *_searchTabsButton;
     QToolButton *_closeTabButton;
     int _contextMenuTabIndex;
-    ViewManager::NavigationVisibility _navigationVisibility;
     NewTabBehavior _newTabBehavior;
 };
 
-
 }
-#endif //VIEWCONTAINER_H
+#endif // VIEWCONTAINER_H

@@ -9,48 +9,45 @@
 // Own
 #include "KeyboardTranslator.h"
 
-#include "../konsoledebug.h"
-
 // System
 #include <cctype>
 #include <cstdio>
 
 // Qt
-#include <QBuffer>
-#include <QTextStream>
-#include <QRegularExpression>
 #include <QKeySequence>
 
 // KDE
 #include <KLocalizedString>
 
+Q_LOGGING_CATEGORY(KonsoleKeyTrDebug, "org.kde.konsole.keytranslator", QtDebugMsg)
+
 using namespace Konsole;
 
-KeyboardTranslator::Entry::Entry() :
-    _keyCode(0),
-    _modifiers(Qt::NoModifier),
-    _modifierMask(Qt::NoModifier),
-    _state(NoState),
-    _stateMask(NoState),
-    _command(NoCommand),
-    _text(QByteArray())
+KeyboardTranslator::Entry::Entry()
+    : _keyCode(0)
+    , _modifiers(Qt::NoModifier)
+    , _modifierMask(Qt::NoModifier)
+    , _state(NoState)
+    , _stateMask(NoState)
+    , _command(NoCommand)
+    , _text(QByteArray())
 {
 }
 
 bool KeyboardTranslator::Entry::operator==(const Entry &rhs) const
 {
+    /* clang-format off */
     return _keyCode == rhs._keyCode
-           && _modifiers == rhs._modifiers
-           && _modifierMask == rhs._modifierMask
-           && _state == rhs._state
-           && _stateMask == rhs._stateMask
-           && _command == rhs._command
-           && _text == rhs._text;
+        && _modifiers == rhs._modifiers
+        && _modifierMask == rhs._modifierMask
+        && _state == rhs._state
+        && _stateMask == rhs._stateMask
+        && _command == rhs._command
+        && _text == rhs._text;
+    /* clang-format on */
 }
 
-bool KeyboardTranslator::Entry::matches(int testKeyCode,
-                                        Qt::KeyboardModifiers testKeyboardModifiers,
-                                        States testState) const
+bool KeyboardTranslator::Entry::matches(int testKeyCode, Qt::KeyboardModifiers testKeyboardModifiers, States testState) const
 {
     if (_keyCode != testKeyCode) {
         return false;
@@ -71,10 +68,9 @@ bool KeyboardTranslator::Entry::matches(int testKeyCode,
 
     // special handling for the 'Any Modifier' state, which checks for the presence of
     // any or no modifiers.  In this context, the 'keypad' modifier does not count.
-    bool anyModifiersSet = (testKeyboardModifiers != 0)
-                           && (testKeyboardModifiers != Qt::KeypadModifier);
-    bool wantAnyModifier = (_state &KeyboardTranslator::AnyModifierState) != 0;
-    if ((_stateMask &KeyboardTranslator::AnyModifierState) != 0) {
+    bool anyModifiersSet = (testKeyboardModifiers != 0) && (testKeyboardModifiers != Qt::KeypadModifier);
+    bool wantAnyModifier = (_state & KeyboardTranslator::AnyModifierState) != 0;
+    if ((_stateMask & KeyboardTranslator::AnyModifierState) != 0) {
         if (wantAnyModifier != anyModifiersSet) {
             return false;
         }
@@ -83,12 +79,11 @@ bool KeyboardTranslator::Entry::matches(int testKeyCode,
     return true;
 }
 
-QByteArray KeyboardTranslator::Entry::escapedText(bool expandWildCards,
-                                                  Qt::KeyboardModifiers keyboardModifiers) const
+QByteArray KeyboardTranslator::Entry::escapedText(bool expandWildCards, Qt::KeyboardModifiers keyboardModifiers) const
 {
     QByteArray result(text(expandWildCards, keyboardModifiers));
 
-    for (int i = 0; i < result.count(); i++) {
+    for (int i = 0; i < result.length(); i++) {
         const char ch = result[i];
         char replacement = 0;
 
@@ -120,7 +115,7 @@ QByteArray KeyboardTranslator::Entry::escapedText(bool expandWildCards,
         }
 
         if (replacement == 'x') {
-            result.replace(i, 1, "\\x" + QByteArray(1, ch).toHex());
+            result.replace(i, 1, QByteArray{"\\x" + QByteArray(1, ch).toHex()});
         } else if (replacement != 0) {
             result.remove(i, 1);
             result.insert(i, '\\');
@@ -135,8 +130,8 @@ QByteArray KeyboardTranslator::Entry::unescape(const QByteArray &text) const
 {
     QByteArray result(text);
 
-    for (int i = 0; i < result.count() - 1; i++) {
-        QByteRef ch = result[i];
+    for (int i = 0; i < result.length() - 1; i++) {
+        auto ch = result[i];
         if (ch == '\\') {
             char replacement[2] = {0, 0};
             int charsToRemove = 2;
@@ -161,17 +156,16 @@ QByteArray KeyboardTranslator::Entry::unescape(const QByteArray &text) const
             case 'n':
                 replacement[0] = 10;
                 break;
-            case 'x':
-            {
+            case 'x': {
                 // format is \xh or \xhh where 'h' is a hexadecimal
                 // digit from 0-9 or A-F which should be replaced
                 // with the corresponding character value
                 char hexDigits[3] = {0};
 
-                if ((i < result.count() - 2) && (isxdigit(result[i + 2]) != 0)) {
+                if ((i < result.length() - 2) && (isxdigit(result[i + 2]) != 0)) {
                     hexDigits[0] = result[i + 2];
                 }
-                if ((i < result.count() - 3) && (isxdigit(result[i + 3]) != 0)) {
+                if ((i < result.length() - 3) && (isxdigit(result[i + 3]) != 0)) {
                     hexDigits[1] = result[i + 3];
                 }
 
@@ -247,8 +241,7 @@ void KeyboardTranslator::Entry::insertState(QString &item, int state) const
     }
 }
 
-QString KeyboardTranslator::Entry::resultToString(bool expandWildCards,
-                                                  Qt::KeyboardModifiers keyboardModifiers) const
+QString KeyboardTranslator::Entry::resultToString(bool expandWildCards, Qt::KeyboardModifiers keyboardModifiers) const
 {
     if (!_text.isEmpty()) {
         return QString::fromLatin1(escapedText(expandWildCards, keyboardModifiers));
@@ -266,6 +259,10 @@ QString KeyboardTranslator::Entry::resultToString(bool expandWildCards,
         return QStringLiteral("ScrollUpToTop");
     } else if (_command == ScrollDownToBottomCommand) {
         return QStringLiteral("ScrollDownToBottom");
+    } else if (_command == ScrollPromptUpCommand) {
+        return QStringLiteral("ScrollPromptUp");
+    } else if (_command == ScrollPromptDownCommand) {
+        return QStringLiteral("ScrollPromptDown");
     }
 
     return QString();
@@ -291,10 +288,10 @@ QString KeyboardTranslator::Entry::conditionToString() const
     return result;
 }
 
-KeyboardTranslator::KeyboardTranslator(const QString &name) :
-    _entries(QMultiHash<int, Entry>()),
-    _name(name),
-    _description(QString())
+KeyboardTranslator::KeyboardTranslator(const QString &name)
+    : _entries(QMultiHash<int, Entry>())
+    , _name(name)
+    , _description(QString())
 {
 }
 
@@ -343,16 +340,14 @@ void KeyboardTranslator::removeEntry(const Entry &entry)
     _entries.remove(entry.keyCode(), entry);
 }
 
-KeyboardTranslator::Entry KeyboardTranslator::findEntry(int keyCode,
-                                                        Qt::KeyboardModifiers modifiers,
-                                                        States state) const
+KeyboardTranslator::Entry KeyboardTranslator::findEntry(int keyCode, Qt::KeyboardModifiers modifiers, States state) const
 {
-    QHash<int, KeyboardTranslator::Entry>::const_iterator i = _entries.find(keyCode);
-    while (i != _entries.constEnd() && i.key() == keyCode) {
-        if (i.value().matches(keyCode, modifiers, state)) {
-            return i.value();
+    auto it = _entries.find(keyCode);
+    while (it != _entries.constEnd() && it.key() == keyCode) {
+        if (it.value().matches(keyCode, modifiers, state)) {
+            return it.value();
         }
-        ++i;
+        ++it;
     }
 
     return Entry(); // No matching entry

@@ -9,7 +9,9 @@
 using namespace Konsole;
 
 ThumbnailsSettings::ThumbnailsSettings(QWidget *aParent)
-: QWidget(aParent)
+    : QWidget(aParent)
 {
     setupUi(this);
 }
+
+#include "moc_ThumbnailsSettings.cpp"

@@ -34,15 +34,17 @@ public:
     virtual bool hasScroll() const;
 
     // access to history
-    virtual int  getLines() const = 0;
-    virtual int  getMaxLines() const = 0;
-    virtual int  getLineLen(const int lineno) const = 0;
+    virtual int getLines() const = 0;
+    virtual int getMaxLines() const = 0;
+    virtual int getLineLen(const int lineno) const = 0;
     virtual void getCells(const int lineno, const int colno, const int count, Character res[]) const = 0;
     virtual bool isWrappedLine(const int lineNumber) const = 0;
     virtual LineProperty getLineProperty(const int lineno) const = 0;
+    virtual void setLineProperty(const int lineno, LineProperty prop) = 0;
 
     // adding lines.
     virtual void addCells(const Character a[], const int count) = 0;
+    virtual void addCellsMove(Character a[], const int count) = 0;
     // convenience method - this is virtual so that subclasses can take advantage
     // of QVector's implicit copying
     virtual void addCellsVector(const QVector<Character> &cells)
@@ -50,11 +52,11 @@ public:
         addCells(cells.data(), cells.size());
     }
 
-    virtual void addLine(const LineProperty lineProperty = 0) = 0;
+    virtual void addLine(const LineProperty lineProperty = LineProperty()) = 0;
 
     // modify history
     virtual void removeCells() = 0;
-    virtual int reflowLines(const int columns) = 0;
+    virtual int reflowLines(const int columns, std::map<int, int> *deltas = nullptr) = 0;
 
     //
     // FIXME:  Passing around constant references to HistoryType instances

@@ -4,10 +4,12 @@ add_library(konsoledecoders
     PlainTextDecoder.cpp
     HTMLDecoder.cpp
 )
-generate_export_header(konsoledecoders BASE_NAME konsoledecoders)
+
+set_target_properties(konsoledecoders PROPERTIES POSITION_INDEPENDENT_CODE ON)
+# generate_export_header(konsoledecoders BASE_NAME konsoledecoders)
 target_include_directories(konsoledecoders
     PUBLIC ${CMAKE_CURRENT_BINARY_DIR}
     INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
 
 # TODO: remove the konsolecolorscheme dependencies
-target_link_libraries(konsoledecoders konsolecharacters konsolecolorscheme)
+target_link_libraries(konsoledecoders konsolecharacters)

@@ -10,11 +10,12 @@
 #define SESSIONGROUP_H
 
 // Qt
-#include <QList>
 #include <QHash>
+#include <QList>
+#include <QObject>
 
-namespace Konsole {
-
+namespace Konsole
+{
 class Session;
 
 /**
@@ -60,7 +61,7 @@ public:
          * Any input key presses in the master sessions are sent to all
          * sessions in the group.
          */
-        CopyInputToAll = 1
+        CopyInputToAll = 1,
     };
 
     /**
@@ -72,15 +73,15 @@ public:
     void setMasterMode(int mode);
 
 private Q_SLOTS:
-    void sessionFinished();
+    void sessionFinished(Session *session);
     void forwardData(const QByteArray &data);
 
 private:
     // maps sessions to their master status
     QHash<Session *, bool> _sessions;
 
-    int _masterMode;
+    int _masterMode = 0;
 };
-}               // namespace Konsole
+} // namespace Konsole
 
-#endif          // SESSIONGROUP_H
+#endif // SESSIONGROUP_H

@@ -9,10 +9,8 @@
 
 namespace Konsole
 {
-
-SessionTask::SessionTask(QObject* parent)
-    :  QObject(parent)
-    ,  _autoDelete(false)
+SessionTask::SessionTask(QObject *parent)
+    : QObject(parent)
 {
 }
 
@@ -26,7 +24,7 @@ bool SessionTask::autoDelete() const
     return _autoDelete;
 }
 
-void SessionTask::addSession(Session* session)
+void SessionTask::addSession(Session *session)
 {
     _sessions.append(session);
 }
@@ -37,3 +35,5 @@ QList<QPointer<Session>> SessionTask::sessions() const
 }
 
 }
+
+#include "moc_SessionTask.cpp"

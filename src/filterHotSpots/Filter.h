@@ -10,30 +10,24 @@
 
 // Qt
 #include <QList>
-#include <QSet>
-#include <QObject>
-#include <QPointer>
-#include <QStringList>
-#include <QRegularExpression>
 #include <QMultiHash>
-#include <QRect>
 #include <QPoint>
 
 // KDE
-#include <KFileItemActions>
 #include <KFileItem>
-#include <KIO/PreviewJob>
 
 #include <memory>
 
 // Konsole
 #include "../characters/Character.h"
+#include "konsoleprivate_export.h"
 
 class QAction;
 class QMenu;
 class QMouseEvent;
 
-namespace Konsole {
+namespace Konsole
+{
 class Session;
 class HotSpot;
 
@@ -55,7 +49,7 @@ class HotSpot;
  * When processing the text they should create instances of Filter::HotSpot subclasses for sections of interest
  * and add them to the filter's list of hotspots using addHotSpot()
  */
-class Filter
+class KONSOLEPRIVATE_EXPORT Filter
 {
 public:
     /** Constructs a new filter. */
@@ -90,7 +84,7 @@ protected:
     /** Returns the internal buffer */
     const QString *buffer();
     /** Converts a character position within buffer() to a line and column */
-    std::pair<int,int> getLineColumn(int position);
+    std::pair<int, int> getLineColumn(int prevline, int position);
 
 private:
     Q_DISABLE_COPY(Filter)

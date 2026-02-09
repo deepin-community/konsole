@@ -9,10 +9,13 @@
 
 #include <QDialog>
 
+#include "konsoleprivate_export.h"
+
 class KTextEdit;
 class QDialogButtonBox;
-namespace Konsole {
-class ZModemDialog : public QDialog
+namespace Konsole
+{
+class KONSOLEPRIVATE_EXPORT ZModemDialog : public QDialog
 {
     Q_OBJECT
 

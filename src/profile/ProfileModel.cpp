@@ -5,17 +5,16 @@
 */
 
 #include "ProfileModel.h"
-#include "ProfileManager.h"
 #include "Profile.h"
+#include "ProfileManager.h"
 
 #include <KLocalizedString>
 
 #include <QIcon>
-#include <QDebug>
 
 using namespace Konsole;
 
-ProfileModel* ProfileModel::instance()
+ProfileModel *ProfileModel::instance()
 {
     static ProfileModel self;
     return &self;
@@ -23,23 +22,20 @@ ProfileModel* ProfileModel::instance()
 
 ProfileModel::ProfileModel()
 {
-    connect(ProfileManager::instance(), &ProfileManager::profileAdded,
-            this, &ProfileModel::add);
-    connect(ProfileManager::instance(), &ProfileManager::profileRemoved,
-            this, &ProfileModel::remove);
-    connect(ProfileManager::instance(), &ProfileManager::profileChanged,
-            this, &ProfileModel::update);
+    connect(ProfileManager::instance(), &ProfileManager::profileAdded, this, &ProfileModel::add);
+    connect(ProfileManager::instance(), &ProfileManager::profileRemoved, this, &ProfileModel::remove);
+    connect(ProfileManager::instance(), &ProfileManager::profileChanged, this, &ProfileModel::update);
     populate();
 }
 int ProfileModel::rowCount(const QModelIndex &unused) const
 {
     Q_UNUSED(unused)
 
-    // All profiles  plus the default profile that's always at index 0 on
+    // All profiles plus the built-in profile that's always on top
     return m_profiles.count();
 }
 
-int ProfileModel::columnCount(const QModelIndex& unused) const
+int ProfileModel::columnCount(const QModelIndex &unused) const
 {
     Q_UNUSED(unused)
     return COLUMNS;
@@ -54,14 +50,16 @@ QVariant ProfileModel::headerData(int section, Qt::Orientation orientation, int 
         return {};
     }
 
-    switch(section) {
-        case NAME: return i18nc("@title:column Profile name", "Name");
-        case SHORTCUT: return i18nc("@title:column Profile keyboard shortcut", "Shortcut");
+    switch (section) {
+    case NAME:
+        return i18nc("@title:column Profile name", "Name");
+    case SHORTCUT:
+        return i18nc("@title:column Profile keyboard shortcut", "Shortcut");
     }
     return {};
 }
 
-QVariant ProfileModel::data(const QModelIndex& idx, int role) const
+QVariant ProfileModel::data(const QModelIndex &idx, int role) const
 {
     if (!idx.isValid()) {
         return {};
@@ -78,12 +76,12 @@ QVariant ProfileModel::data(const QModelIndex& idx, int role) const
         switch (role) {
         case Qt::DisplayRole: {
             QString txt = profile->name();
-            if (profile->isFallback()) {
-                txt += i18nc("@label:textbox added to the name of the Default/fallback profile, to point out it's read-only/hardcoded", " [Read-only]");
+            if (profile->isBuiltin()) {
+                txt += i18nc("@label:textbox added to the name of the built-in profile, to point out it's read-only", " [Read-only]");
             }
 
             if (ProfileManager::instance()->defaultProfile() == profile) {
-                txt += i18nc("@label:textbox added to the name of the current default profile", " (default)");
+                txt += i18nc("@label:textbox added to the name of the current default profile", " [Default]");
             }
 
             return txt;
@@ -91,47 +89,55 @@ QVariant ProfileModel::data(const QModelIndex& idx, int role) const
         case Qt::DecorationRole:
             return QIcon::fromTheme(profile->icon());
         case Qt::FontRole:
-            if (ProfileManager::instance()->defaultProfile() == profile ) {
+            if (ProfileManager::instance()->defaultProfile() == profile) {
                 QFont font;
                 font.setBold(true);
                 return font;
             }
             break;
         case Qt::ToolTipRole:
-            return profile->isFallback() ? QStringLiteral("Built-in/hardcoded") : profile->path();
+            return profile->isBuiltin() ? i18nc("@info:tooltip", "Built-in profile is always available") : profile->path();
         }
-    }
-    break;
+    } break;
 
     case SHORTCUT: {
         auto shortcut = ProfileManager::instance()->shortcut(profile);
         switch (role) {
-            case Qt::DisplayRole: return shortcut;
-            case Qt::EditRole: return shortcut;
-            case Qt::ToolTipRole: return i18nc("@info:tooltip", "Double click to change shortcut");
+        case Qt::DisplayRole:
+            return shortcut;
+        case Qt::EditRole:
+            return shortcut;
+        case Qt::ToolTipRole:
+            return i18nc("@info:tooltip", "Double click to change shortcut");
         }
         break;
     }
 
     case PROFILE: {
-        switch(role) {
-            case ProfilePtrRole: return QVariant::fromValue(profile);
+        switch (role) {
+        case ProfilePtrRole:
+            return QVariant::fromValue(profile);
+        case Qt::DisplayRole:
+            return profile->name();
+        case Qt::DecorationRole:
+            return QIcon::fromTheme(profile->icon());
         }
-        break;
     }
     }
 
     return {};
 }
 
-Qt::ItemFlags ProfileModel::flags(const QModelIndex& idx) const
+Qt::ItemFlags ProfileModel::flags(const QModelIndex &idx) const
 {
     auto currentFlags = QAbstractTableModel::flags(idx);
 
-    switch(idx.column()) {
-        case NAME: return currentFlags & (~Qt::ItemIsEditable);
-        case SHORTCUT: return currentFlags | Qt::ItemIsEditable;
-        default: ;
+    switch (idx.column()) {
+    case NAME:
+        return currentFlags & (~Qt::ItemIsEditable);
+    case SHORTCUT:
+        return currentFlags | Qt::ItemIsEditable;
+    default:;
     }
     return currentFlags;
 }
@@ -165,7 +171,6 @@ void ProfileModel::populate()
 {
     beginResetModel();
     m_profiles = ProfileManager::instance()->allProfiles();
-    ProfileManager::instance()->sortProfiles(m_profiles);
     endResetModel();
 }
 
@@ -186,11 +191,15 @@ void ProfileModel::remove(QExplicitlySharedDataPointer<Profile> profile)
 void ProfileModel::setDefault(QExplicitlySharedDataPointer<Profile> profile)
 {
     Q_UNUSED(profile)
-    Q_EMIT dataChanged(index(0, 0), index(0, COLUMNS-1), {Qt::DisplayRole});
+    Q_EMIT dataChanged(index(0, 0), index(0, COLUMNS - 1), {Qt::DisplayRole});
 }
 
 void ProfileModel::update(QExplicitlySharedDataPointer<Profile> profile)
 {
     int row = m_profiles.indexOf(profile);
-    dataChanged(index(row, 0), index(row, COLUMNS-1));
+    dataChanged(index(row, 0), index(row, COLUMNS - 1));
+    // Resort as the profile name could have changed
+    populate();
 }
+
+#include "moc_ProfileModel.cpp"

@@ -9,29 +9,27 @@
 
 #include "RegExpFilterHotspot.h"
 
-#include <QPoint>
-#include <QPointer>
 #include <QColor>
-
+#include <QPoint>
 
 namespace Konsole
 {
-    class ColorFilterHotSpot : public RegExpFilterHotSpot
-    {
-    public:
-        ColorFilterHotSpot(int startLine, int startColumn, int endLine, int endColumn, const QStringList &capturedTexts, const QColor &color);
-        ~ColorFilterHotSpot() override = default;
+class KONSOLEPRIVATE_EXPORT ColorFilterHotSpot : public RegExpFilterHotSpot
+{
+public:
+    ColorFilterHotSpot(int startLine, int startColumn, int endLine, int endColumn, const QStringList &capturedTexts, const QColor &color);
+    ~ColorFilterHotSpot() override = default;
 
-        void mouseEnterEvent(TerminalDisplay *td, QMouseEvent *ev) override;
-        void mouseLeaveEvent(TerminalDisplay *td, QMouseEvent *ev) override;
+    void mouseEnterEvent(TerminalDisplay *td, QMouseEvent *ev) override;
+    void mouseLeaveEvent(TerminalDisplay *td, QMouseEvent *ev) override;
 
-    private:
-        void tooltipRequested();
+private:
+    void tooltipRequested();
 
-        QColor _color;
-        QPoint _toolPos;
-        static bool _canGenerateTooltip;
-    };
+    QColor _color;
+    QPoint _toolPos;
+    static bool _canGenerateTooltip;
+};
 }
 
 #endif

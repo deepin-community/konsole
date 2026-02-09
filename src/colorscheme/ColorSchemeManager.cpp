@@ -13,90 +13,75 @@
 #include "colorschemedebug.h"
 
 // Qt
-#include <QFileInfo>
-#include <QFile>
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
 
 // KDE
 #include <KConfig>
 
 using namespace Konsole;
 
-ColorSchemeManager::ColorSchemeManager() :
-    _colorSchemes(QHash<QString, const ColorScheme *>()),
-    _haveLoadedAll(false)
+ColorSchemeManager::ColorSchemeManager()
 {
-}
-
-ColorSchemeManager::~ColorSchemeManager()
-{
-    qDeleteAll(_colorSchemes);
 }
 
 Q_GLOBAL_STATIC(ColorSchemeManager, theColorSchemeManager)
 
-ColorSchemeManager* ColorSchemeManager::instance()
+ColorSchemeManager *ColorSchemeManager::instance()
 {
     return theColorSchemeManager;
 }
 
-void ColorSchemeManager::loadAllColorSchemes()
+QList<std::shared_ptr<const ColorScheme>> ColorSchemeManager::allColorSchemes()
 {
     int failed = 0;
 
-    const QStringList nativeColorSchemes = listColorSchemes();
-    for (const QString &colorScheme : nativeColorSchemes) {
-        if (!loadColorScheme(colorScheme)) {
+    QList<std::shared_ptr<const ColorScheme>> ret;
+    for (const QString &name : listColorSchemes()) {
+        std::shared_ptr<const ColorScheme> scheme = findColorScheme(colorSchemeNameFromPath(name));
+        if (!scheme) {
             failed++;
+            continue;
         }
+        ret.append(scheme);
     }
 
     if (failed > 0) {
         qCDebug(ColorSchemeDebug) << "failed to load " << failed << " color schemes.";
     }
 
-    _haveLoadedAll = true;
+    return ret;
 }
 
-QList<const ColorScheme *> ColorSchemeManager::allColorSchemes()
-{
-    if (!_haveLoadedAll) {
-        loadAllColorSchemes();
-    }
-
-    return _colorSchemes.values();
-}
-
-bool ColorSchemeManager::loadColorScheme(const QString &filePath)
+std::shared_ptr<const ColorScheme> ColorSchemeManager::loadColorScheme(const QString &filePath)
 {
     if (!pathIsColorScheme(filePath) || !QFile::exists(filePath)) {
-        return false;
+        return nullptr;
     }
 
-    auto name = colorSchemeNameFromPath(filePath);
+    const QString name = colorSchemeNameFromPath(filePath);
 
     KConfig config(filePath, KConfig::NoGlobals);
-    auto scheme = new ColorScheme();
+    std::shared_ptr<ColorScheme> scheme = std::make_shared<ColorScheme>();
     scheme->setName(name);
     scheme->read(config);
 
     if (scheme->name().isEmpty()) {
-        qCDebug(ColorSchemeDebug) << "Color scheme in" << filePath
-                              << "does not have a valid name and was not loaded.";
-        delete scheme;
-        return false;
+        qCDebug(ColorSchemeDebug) << "Color scheme in" << filePath << "does not have a valid name and was not loaded.";
+        return nullptr;
     }
 
     if (!_colorSchemes.contains(name)) {
         _colorSchemes.insert(scheme->name(), scheme);
     } else {
-        //qDebug() << "color scheme with name" << scheme->name() << "has already been" <<
-        //         "found, ignoring.";
+        // qDebug() << "color scheme with name" << scheme->name() << "has already been" <<
+        //         "found, replacing.";
 
-        delete scheme;
+        _colorSchemes[name] = scheme;
     }
 
-    return true;
+    return scheme;
 }
 
 bool ColorSchemeManager::unloadColorScheme(const QString &filePath)
@@ -104,8 +89,7 @@ bool ColorSchemeManager::unloadColorScheme(const QString &filePath)
     if (!pathIsColorScheme(filePath)) {
         return false;
     }
-    auto name = colorSchemeNameFromPath(filePath);
-    delete _colorSchemes.take(name);
+    _colorSchemes.remove(colorSchemeNameFromPath(filePath));
     return true;
 }
 
@@ -119,12 +103,11 @@ QString ColorSchemeManager::colorSchemeNameFromPath(const QString &path)
 
 QStringList ColorSchemeManager::listColorSchemes()
 {
-    QStringList colorschemes;
-    const QStringList dirs = QStandardPaths::locateAll(QStandardPaths::GenericDataLocation, QStringLiteral("konsole"),
-                                                       QStandardPaths::LocateDirectory);
-    colorschemes.reserve(dirs.size());
+    QStringList dirs = QStandardPaths::locateAll(QStandardPaths::GenericDataLocation, QStringLiteral("konsole"), QStandardPaths::LocateDirectory);
+    dirs.append(QStringLiteral(":/konsole/color-schemes")); // fallback to bundled ones
 
-    for (const QString &dir : dirs) {
+    QStringList colorschemes;
+    for (const QString &dir : std::as_const(dirs)) {
         const QStringList fileNames = QDir(dir).entryList(QStringList() << QStringLiteral("*.colorscheme"));
         for (const QString &file : fileNames) {
             colorschemes.append(dir + QLatin1Char('/') + file);
@@ -133,25 +116,19 @@ QStringList ColorSchemeManager::listColorSchemes()
     return colorschemes;
 }
 
-const ColorScheme ColorSchemeManager::_defaultColorScheme;
-const ColorScheme *ColorSchemeManager::defaultColorScheme() const
+const std::shared_ptr<const ColorScheme> &ColorSchemeManager::defaultColorScheme() const
 {
-    return &_defaultColorScheme;
+    static const std::shared_ptr<const ColorScheme> defaultScheme = std::make_shared<const ColorScheme>();
+    return defaultScheme;
 }
 
-void ColorSchemeManager::addColorScheme(ColorScheme *scheme)
+void ColorSchemeManager::addColorScheme(const std::shared_ptr<ColorScheme> &scheme)
 {
-    // remove existing colorscheme with the same name
-    if (_colorSchemes.contains(scheme->name())) {
-        delete _colorSchemes.take(scheme->name());
-    }
-
-    _colorSchemes.insert(scheme->name(), scheme);
+    _colorSchemes[scheme->name()] = scheme;
 
     // save changes to disk
 
-    const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
-                        + QStringLiteral("/konsole/");
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/konsole/");
     QDir().mkpath(dir);
     const QString path = dir + scheme->name() + QStringLiteral(".colorscheme");
     KConfig config(path, KConfig::NoGlobals);
@@ -166,14 +143,14 @@ bool ColorSchemeManager::deleteColorScheme(const QString &name)
     // look up the path and delete
     QString path = findColorSchemePath(name);
     if (QFile::remove(path)) {
-        delete _colorSchemes.take(name);
+        _colorSchemes.remove(name);
         return true;
-    } 
-    qCDebug(ColorSchemeDebug)<<"Failed to remove color scheme -"<<path;
+    }
+    qCDebug(ColorSchemeDebug) << "Failed to remove color scheme -" << path;
     return false;
 }
 
-const ColorScheme *ColorSchemeManager::findColorScheme(const QString &name)
+std::shared_ptr<const ColorScheme> ColorSchemeManager::findColorScheme(const QString &name)
 {
     if (name.isEmpty()) {
         return defaultColorScheme();
@@ -183,33 +160,41 @@ const ColorScheme *ColorSchemeManager::findColorScheme(const QString &name)
     // Konsole will create a sub-folder in that case (bko 315086)
     // More code will have to go in to prevent the users from doing that.
     if (name.contains(QLatin1String("/"))) {
-        qCDebug(ColorSchemeDebug)<<name<<" has an invalid character / in the name ... skipping";
+        qCDebug(ColorSchemeDebug) << name << " has an invalid character / in the name ... skipping";
         return defaultColorScheme();
     }
 
     if (_colorSchemes.contains(name)) {
-        return _colorSchemes[name];
-    } 
+        std::shared_ptr<const ColorScheme> colorScheme = _colorSchemes.value(name).lock();
+        if (colorScheme) {
+            return colorScheme;
+        } else {
+            // Remove outdated weak pointer
+            _colorSchemes.remove(name);
+        }
+    }
     // look for this color scheme
     QString path = findColorSchemePath(name);
-    if (!path.isEmpty() && loadColorScheme(path)) {
-        return findColorScheme(name);
+    if (path.isEmpty()) {
+        qCDebug(ColorSchemeDebug) << "Could not find color scheme - " << name;
+        return nullptr;
     }
-
-    qCDebug(ColorSchemeDebug) << "Could not find color scheme - " << name;
-
-    return nullptr;
+    return loadColorScheme(path);
 }
 
 QString ColorSchemeManager::findColorSchemePath(const QString &name) const
 {
     QString path = QStandardPaths::locate(QStandardPaths::GenericDataLocation, QStringLiteral("konsole/") + name + QStringLiteral(".colorscheme"));
-
-    if (!path.isEmpty()) {
-        return path;
+    if (path.isEmpty()) {
+        path = QStandardPaths::locate(QStandardPaths::GenericDataLocation, QStringLiteral("konsole/") + name + QStringLiteral(".schema"));
     }
-
-    return QStandardPaths::locate(QStandardPaths::GenericDataLocation, QStringLiteral("konsole/") + name + QStringLiteral(".schema"));
+    if (path.isEmpty()) {
+        const QString resource = QStringLiteral(":/konsole/color-schemes/") + name + QStringLiteral(".colorscheme");
+        if (QFile::exists(resource)) {
+            path = resource;
+        }
+    }
+    return path;
 }
 
 bool ColorSchemeManager::pathIsColorScheme(const QString &path)
@@ -219,17 +204,16 @@ bool ColorSchemeManager::pathIsColorScheme(const QString &path)
 
 bool ColorSchemeManager::isColorSchemeDeletable(const QString &name)
 {
-    const QString path = findColorSchemePath(name);
-
-    QFileInfo fileInfo(path);
-    QFileInfo dirInfo = fileInfo.path();
+    QFileInfo fileInfo(findColorSchemePath(name));
+    QFileInfo dirInfo(fileInfo.path());
 
     return dirInfo.isWritable();
 }
 
 bool ColorSchemeManager::canResetColorScheme(const QString &name)
 {
-    const QStringList paths = QStandardPaths::locateAll(QStandardPaths::GenericDataLocation, QStringLiteral("konsole/") + name + QStringLiteral(".colorscheme"));
+    const QStringList paths =
+        QStandardPaths::locateAll(QStandardPaths::GenericDataLocation, QStringLiteral("konsole/") + name + QStringLiteral(".colorscheme"));
 
     // if the colorscheme exists in both a writable location under the
     // user's home dir and a system-wide location, then it's possible

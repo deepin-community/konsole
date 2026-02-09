@@ -15,15 +15,18 @@
 #include <QDialog>
 
 // Konsole
-#include "session/SessionManager.h"
+#include "konsoleprivate_export.h"
 #include "session/Session.h"
 #include "session/SessionListModel.h"
+#include "session/SessionManager.h"
 
-namespace Ui {
+namespace Ui
+{
 class CopyInputDialog;
 }
 
-namespace Konsole {
+namespace Konsole
+{
 class CheckableSessionModel;
 
 /**
@@ -32,7 +35,7 @@ class CheckableSessionModel;
  * set using setMasterSession().  After the dialog has been executed,
  * the set of chosen sessions can be retrieved using chosenSessions()
  */
-class CopyInputDialog : public QDialog
+class KONSOLEPRIVATE_EXPORT CopyInputDialog : public QDialog
 {
     Q_OBJECT
 

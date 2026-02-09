@@ -7,17 +7,20 @@
 */
 
 #include "TerminalBell.h"
+#include "TerminalDisplay.h"
 
+#include <QApplication>
 #include <QTimer>
 
+#include <KLocalizedString>
 #include <KNotification>
 
 #include <chrono>
 
 using namespace std::literals::chrono_literals;
 
-namespace Konsole {
-
+namespace Konsole
+{
 constexpr auto MASK_TIMEOUT = 500ms;
 
 TerminalBell::TerminalBell(Enum::BellModeEnum bellMode)
@@ -25,20 +28,24 @@ TerminalBell::TerminalBell(Enum::BellModeEnum bellMode)
 {
 }
 
-void TerminalBell::bell(const QString &message, bool terminalHasFocus)
+void TerminalBell::bell(TerminalDisplay *terminalDisplay, const QString &message, bool terminalHasFocus)
 {
     switch (_bellMode) {
     case Enum::SystemBeepBell:
-        KNotification::beep();
+        QApplication::beep();
         break;
-    case Enum::NotifyBell:
+    case Enum::NotifyBell: {
         // STABLE API:
         //     Please note that these event names, "BellVisible" and "BellInvisible",
         //     should not change and should be kept stable, because other applications
         //     that use this code via KPart rely on these names for notifications.
-        KNotification::event(terminalHasFocus ? QStringLiteral("BellVisible") : QStringLiteral("BellInvisible"),
-                             message, QPixmap());
-        break;
+        KNotification *notification =
+            KNotification::event(terminalHasFocus ? QStringLiteral("BellVisible") : QStringLiteral("BellInvisible"), message, QPixmap());
+        auto action = notification->addDefaultAction(i18n("Show session"));
+        connect(action, &KNotificationAction::activated, this, [notification, terminalDisplay]() {
+            terminalDisplay->notificationClicked(notification->xdgActivationToken());
+        });
+    } break;
     case Enum::VisualBell:
         Q_EMIT visualBell();
         break;
@@ -61,3 +68,5 @@ void TerminalBell::setBellMode(Enum::BellModeEnum mode)
 }
 
 }
+
+#include "moc_TerminalBell.cpp"

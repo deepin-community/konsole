@@ -13,7 +13,6 @@
 
 namespace Konsole
 {
-
 class ScreenTest : public QObject
 {
     Q_OBJECT
@@ -23,6 +22,7 @@ private Q_SLOTS:
     void testLargeScreenCopyEmptyLine();
     void testLargeScreenCopyLongLine();
     void testBlockSelection();
+    void testCJKBlockSelection();
     void testCursorPosition();
 
 private:
@@ -36,4 +36,3 @@ private:
 }
 
 #endif // SCREENTEST_H
-

@@ -10,100 +10,121 @@
 #include "ProfileManager.h"
 #include "PopStackOnExit.h"
 
-#include "konsoledebug.h"
-
 // Qt
 #include <QDir>
 #include <QFileInfo>
 #include <QString>
+#include <QUrl>
 
 // KDE
-#include <KSharedConfig>
 #include <KConfig>
 #include <KConfigGroup>
 #include <KLocalizedString>
 #include <KMessageBox>
 
 // Konsole
-#include "ProfileReader.h"
-#include "ProfileWriter.h"
 #include "ProfileGroup.h"
 #include "ProfileModel.h"
+#include "ProfileReader.h"
+#include "ProfileWriter.h"
+
+Q_LOGGING_CATEGORY(KonsoleProfileDebug, "org.kde.konsole.profile", QtDebugMsg)
 
 using namespace Konsole;
 
-static bool stringLessThan(const QString& p1, const QString& p2)
+static bool stringLessThan(const QString &p1, const QString &p2)
 {
     return QString::localeAwareCompare(p1, p2) < 0;
 }
 
-ProfileManager::ProfileManager()
-    : _profiles(QSet<Profile::Ptr>())
-    , _defaultProfile(nullptr)
-    , _fallbackProfile(nullptr)
-    , _loadedAllProfiles(false)
-    , _shortcuts(QMap<QKeySequence, ShortcutData>())
+static bool profileNameLessThan(const Profile::Ptr &p1, const Profile::Ptr &p2)
 {
-    //load fallback profile
-    initFallbackProfile();
+    // Always put the built-in profile at the top
+    if (p1->isBuiltin()) {
+        return true;
+    } else if (p2->isBuiltin()) {
+        return false;
+    }
+
+    return stringLessThan(p1->name(), p2->name());
+}
+
+ProfileManager::ProfileManager()
+    : m_config(KSharedConfig::openConfig())
+{
+    // ensure built-in profile is available
+    initBuiltinProfile();
+    _defaultProfile = _builtinProfile;
 
     // lookup the default profile specified in <App>rc
-    // for stand-alone Konsole, appConfig is just konsolerc
-    // for konsolepart, appConfig might be yakuakerc, dolphinrc, katerc...
-    KSharedConfigPtr appConfig = KSharedConfig::openConfig();
-    KConfigGroup group = appConfig->group("Desktop Entry");
+    // For stand-alone Konsole, m_config is just "konsolerc"
+    // For konsolepart, m_config might be "yakuakerc", "dolphinrc", "katerc"...
+    KConfigGroup group = m_config->group(QStringLiteral("Desktop Entry"));
     QString defaultProfileFileName = group.readEntry("DefaultProfile", "");
 
     // if the hosting application of konsolepart does not specify its own
     // default profile, use the default profile of stand-alone Konsole.
     if (defaultProfileFileName.isEmpty()) {
         KSharedConfigPtr konsoleConfig = KSharedConfig::openConfig(QStringLiteral("konsolerc"));
-        group = konsoleConfig->group("Desktop Entry");
+        group = konsoleConfig->group(QStringLiteral("Desktop Entry"));
         defaultProfileFileName = group.readEntry("DefaultProfile", "");
     }
 
-    _defaultProfile = _fallbackProfile;
-    if (!defaultProfileFileName.isEmpty()) {
-        // load the default profile
-        const QString path = QStandardPaths::locate(QStandardPaths::GenericDataLocation, QStringLiteral("konsole/") + defaultProfileFileName);
-
-        if (!path.isEmpty()) {
-            Profile::Ptr profile = loadProfile(path);
-            if (profile) {
-                _defaultProfile = profile;
-            }
-        }
-    }
-
-    Q_ASSERT(_profiles.count() > 0);
-    Q_ASSERT(_defaultProfile);
-
-    // get shortcuts and paths of profiles associated with
-    // them - this doesn't load the shortcuts themselves,
-    // that is done on-demand.
+    loadAllProfiles(defaultProfileFileName);
     loadShortcuts();
+
+    Q_ASSERT(_profiles.size() > 0);
+    Q_ASSERT(_defaultProfile);
 }
 
 ProfileManager::~ProfileManager() = default;
 
 Q_GLOBAL_STATIC(ProfileManager, theProfileManager)
-ProfileManager* ProfileManager::instance()
+ProfileManager *ProfileManager::instance()
 {
     return theProfileManager;
 }
 
-void ProfileManager::initFallbackProfile()
+ProfileManager::Iterator ProfileManager::findProfile(const Profile::Ptr &profile) const
 {
-    _fallbackProfile = Profile::Ptr(new Profile());
-    _fallbackProfile->useFallback();
-    addProfile(_fallbackProfile);
+    return std::find(_profiles.cbegin(), _profiles.cend(), profile);
 }
 
-Profile::Ptr ProfileManager::loadProfile(const QString& shortPath)
+ProfileManager::Iterator ProfileManager::nextProfile(const Profile::Ptr &profile) const
 {
-    // the fallback profile has a 'special' path name, "FALLBACK/"
-    if (shortPath == _fallbackProfile->path()) {
-        return _fallbackProfile;
+    auto next = std::find(_profiles.cbegin(), _profiles.cend(), profile);
+    if (next == _profiles.cend()) {
+        next = _profiles.cbegin();
+    } else {
+        next = std::next(next);
+        if (next == _profiles.cend()) {
+            next = _profiles.cbegin();
+        }
+    }
+    return next;
+}
+
+ProfileManager::Iterator ProfileManager::prevProfile(const Profile::Ptr &profile) const
+{
+    auto prev = std::find(_profiles.cbegin(), _profiles.cend(), profile);
+    if (prev == _profiles.cbegin()) {
+        prev = _profiles.cend();
+    }
+    prev = std::next(prev, -1);
+    return prev;
+}
+
+void ProfileManager::initBuiltinProfile()
+{
+    _builtinProfile = Profile::Ptr(new Profile());
+    _builtinProfile->useBuiltin();
+    addProfile(_builtinProfile);
+}
+
+Profile::Ptr ProfileManager::loadProfile(const QString &shortPath)
+{
+    if (shortPath == builtinProfile()->path()) {
+        return builtinProfile();
     }
 
     QString path = shortPath;
@@ -133,7 +154,7 @@ Profile::Ptr ProfileManager::loadProfile(const QString& shortPath)
     }
 
     // check that we have not already loaded this profile
-    for (const Profile::Ptr &profile : qAsConst(_profiles)) {
+    for (const Profile::Ptr &profile : _profiles) {
         if (profile->path() == path) {
             return profile;
         }
@@ -146,15 +167,15 @@ Profile::Ptr ProfileManager::loadProfile(const QString& shortPath)
     PopStackOnExit<QString> popGuardOnExit(recursionGuard);
 
     if (recursionGuard.contains(path)) {
-        qCDebug(KonsoleDebug) << "Ignoring attempt to load profile recursively from" << path;
-        return _fallbackProfile;
+        qCDebug(KonsoleProfileDebug) << "Ignoring attempt to load profile recursively from" << path;
+        return _builtinProfile;
     }
     recursionGuard.push(path);
 
     // load the profile
     ProfileReader reader;
 
-    Profile::Ptr newProfile = Profile::Ptr(new Profile(fallbackProfile()));
+    Profile::Ptr newProfile = Profile::Ptr(new Profile(builtinProfile()));
     newProfile->setProperty(Profile::Path, path);
 
     QString parentProfilePath;
@@ -162,14 +183,19 @@ Profile::Ptr ProfileManager::loadProfile(const QString& shortPath)
 
     if (!parentProfilePath.isEmpty()) {
         Profile::Ptr parentProfile = loadProfile(parentProfilePath);
-        newProfile->setParent(parentProfile);
+        // To avoid crashes make sure to NOT set an invalid parent
+        if (parentProfile == nullptr) {
+            qCDebug(KonsoleProfileDebug) << "Profile " << newProfile->name() << " has an invalid parent " << parentProfilePath;
+        } else {
+            newProfile->setParent(parentProfile);
+        }
     }
 
     if (!result) {
-        qCDebug(KonsoleDebug) << "Could not load profile from " << path;
+        qCDebug(KonsoleProfileDebug) << "Could not load profile from " << path;
         return Profile::Ptr();
     } else if (newProfile->name().isEmpty()) {
-        qCWarning(KonsoleDebug) << path << " does not have a valid name, ignoring.";
+        qCWarning(KonsoleProfileDebug) << path << " does not have a valid name, ignoring.";
         return Profile::Ptr();
     } else {
         addProfile(newProfile);
@@ -204,70 +230,45 @@ QStringList ProfileManager::availableProfileNames() const
     return names;
 }
 
-void ProfileManager::loadAllProfiles()
+void ProfileManager::loadAllProfiles(const QString &defaultProfileFileName)
 {
-    if (_loadedAllProfiles) {
-        return;
-    }
-
-    const QStringList& paths = availableProfilePaths();
+    const QStringList &paths = availableProfilePaths();
     for (const QString &path : paths) {
-        loadProfile(path);
-    }
-
-    _loadedAllProfiles = true;
-}
-
-void ProfileManager::sortProfiles(QList<Profile::Ptr>& list)
-{
-    // Sort alphabetically
-    std::stable_sort(list.begin(), list.end(), [](const Profile::Ptr &p1, const Profile::Ptr &p2) {
-        // Always put the Default/fallback profile at the top
-        if (p1->isFallback()) {
-            return true;
-        } else if (p2->isFallback()) {
-            return false;
+        Profile::Ptr profile = loadProfile(path);
+        if (profile && !defaultProfileFileName.isEmpty() && path.endsWith(QLatin1Char('/') + defaultProfileFileName)) {
+            _defaultProfile = profile;
         }
-
-        return QString::localeAwareCompare(p1->name(), p2->name()) < 0;
-    });
+    }
 }
 
 void ProfileManager::saveSettings()
 {
-    // save default profile
-    saveDefaultProfile();
-
-    // save shortcuts
     saveShortcuts();
+}
 
-    // ensure default/shortcuts settings are synced into disk
-    KSharedConfigPtr appConfig = KSharedConfig::openConfig();
-    appConfig->sync();
+void ProfileManager::sortProfiles()
+{
+    std::sort(_profiles.begin(), _profiles.end(), profileNameLessThan);
 }
 
 QList<Profile::Ptr> ProfileManager::allProfiles()
 {
-    loadAllProfiles();
-
-    auto loadedProfiles = _profiles.values();
-    sortProfiles(loadedProfiles);
-
-    return loadedProfiles;
+    sortProfiles();
+    return loadedProfiles();
 }
 
 QList<Profile::Ptr> ProfileManager::loadedProfiles() const
 {
-    return _profiles.values();
+    return {_profiles.cbegin(), _profiles.cend()};
 }
 
 Profile::Ptr ProfileManager::defaultProfile() const
 {
     return _defaultProfile;
 }
-Profile::Ptr ProfileManager::fallbackProfile() const
+Profile::Ptr ProfileManager::builtinProfile() const
 {
-    return _fallbackProfile;
+    return _builtinProfile;
 }
 
 QString ProfileManager::generateUniqueName() const
@@ -276,7 +277,7 @@ QString ProfileManager::generateUniqueName() const
     int nameSuffix = 1;
     QString uniqueProfileName;
     do {
-        uniqueProfileName = QStringLiteral("Profile ") + QString::number(nameSuffix);
+        uniqueProfileName = i18nc("New profile name, %1 is a number", "Profile %1", QString::number(nameSuffix));
         ++nameSuffix;
     } while (existingProfileNames.contains(uniqueProfileName));
 
@@ -290,50 +291,30 @@ QString ProfileManager::saveProfile(const Profile::Ptr &profile)
     QString newPath = writer.getPath(profile);
 
     if (!writer.writeProfile(newPath, profile)) {
-        KMessageBox::sorry(nullptr,
-                           i18n("Konsole does not have permission to save this profile to %1", newPath));
+        KMessageBox::error(nullptr, i18n("Konsole does not have permission to save this profile to %1", newPath));
     }
 
     return newPath;
 }
 
-void ProfileManager::changeProfile(Profile::Ptr profile,
-                                   QHash<Profile::Property, QVariant> propertyMap, bool persistent)
+void ProfileManager::changeProfile(Profile::Ptr profile, const Profile::PropertyMap &propertyMap, bool persistent)
 {
     Q_ASSERT(profile);
 
     const QString origPath = profile->path();
-
-    const QString uniqueProfileName = generateUniqueName();
+    const QKeySequence origShortcut = shortcut(profile);
+    const bool isDefaultProfile = profile == defaultProfile();
 
     // Don't save a profile with an empty name on disk
     persistent = persistent && !profile->name().isEmpty();
 
-    bool messageShown = false;
     // Insert the changes into the existing Profile instance
-    for (auto it = propertyMap.cbegin(); it != propertyMap.cend(); ++it) {
-        const auto property = it.key();
-        auto value = it.value();
+    profile->assignProperties(propertyMap);
 
-        // "Default" is reserved for the fallback profile, override it;
-        // The message is only shown if the user manually typed "Default"
-        // in the name box in the edit profile dialog; i.e. saving the
-        // fallback profile where the user didn't change the name at all,
-        // the uniqueProfileName is used silently a couple of lines above.
-        if ((property == Profile::Name || property == Profile::UntranslatedName)
-            && value == QLatin1String("Default")) {
-            value = uniqueProfileName;
-            if (!messageShown) {
-                KMessageBox::sorry(nullptr,
-                                   i18n("The name \"Default\" is reserved for the built-in"
-                                        " fallback profile;\nthe profile is going to be"
-                                        " saved as \"%1\"", uniqueProfileName));
-                messageShown = true;
-            }
-        }
-
-        profile->setProperty(property, value);
-    }
+    const bool isRenamed = std::any_of(propertyMap.cbegin(), propertyMap.cend(), [](const auto &pair) {
+        Profile::Property prop = pair.first;
+        return prop == Profile::Name || prop == Profile::UntranslatedName;
+    });
 
     // when changing a group, iterate through the profiles
     // in the group and call changeProfile() on each of them
@@ -354,28 +335,26 @@ void ProfileManager::changeProfile(Profile::Ptr profile,
     // it has no file on disk
     if (persistent && !profile->isHidden()) {
         profile->setProperty(Profile::Path, saveProfile(profile));
+    }
 
-        // if the profile was renamed, after saving the new profile
-        // delete the old/redundant profile.
-        // only do this if origPath is not empty, because it's empty
-        // when creating a new profile, this works around a bug where
-        // the newly created profile appears twice in the ProfileSettings
-        // dialog
-        if (!origPath.isEmpty() && profile->path() != origPath) {
-            // this is needed to include the old profile too
-            _loadedAllProfiles = false;
-            const QList<Profile::Ptr> availableProfiles = ProfileManager::instance()->allProfiles();
-            for (const Profile::Ptr &oldProfile : availableProfiles) {
-                if (oldProfile->path() == origPath) {
-                    // assign the same shortcut of the old profile to
-                    // the newly renamed profile
-                    const auto oldShortcut = shortcut(oldProfile);
-                    if (deleteProfile(oldProfile)) {
-                        setShortcut(profile, oldShortcut);
-                    }
-                }
+    if (isRenamed) {
+        // origPath is empty when saving a new profile
+        if (!origPath.isEmpty()) {
+            // Delete the old/redundant .profile from disk
+            QFile::remove(origPath);
+
+            // Change the default profile name to the new one
+            if (isDefaultProfile) {
+                setDefaultProfile(profile);
+            }
+
+            // If the profile had a shortcut, re-assign it to the profile
+            if (!origShortcut.isEmpty()) {
+                setShortcut(profile, origShortcut);
             }
         }
+
+        sortProfiles();
     }
 
     // Notify the world about the change
@@ -384,13 +363,14 @@ void ProfileManager::changeProfile(Profile::Ptr profile,
 
 void ProfileManager::addProfile(const Profile::Ptr &profile)
 {
-    if (_profiles.isEmpty()) {
+    if (_profiles.empty()) {
         _defaultProfile = profile;
     }
 
-    _profiles.insert(profile);
-
-    Q_EMIT profileAdded(profile);
+    if (findProfile(profile) == _profiles.cend()) {
+        _profiles.push_back(profile);
+        Q_EMIT profileAdded(profile);
+    }
 }
 
 bool ProfileManager::deleteProfile(Profile::Ptr profile)
@@ -401,15 +381,16 @@ bool ProfileManager::deleteProfile(Profile::Ptr profile)
         // try to delete the config file
         if (profile->isPropertySet(Profile::Path) && QFile::exists(profile->path())) {
             if (!QFile::remove(profile->path())) {
-                qCDebug(KonsoleDebug) << "Could not delete profile: " << profile->path()
-                           << "The file is most likely in a directory which is read-only.";
+                qCDebug(KonsoleProfileDebug) << "Could not delete profile: " << profile->path() << "The file is most likely in a directory which is read-only.";
 
                 return false;
             }
         }
 
         setShortcut(profile, QKeySequence());
-        _profiles.remove(profile);
+        if (auto it = findProfile(profile); it != _profiles.end()) {
+            _profiles.erase(it);
+        }
 
         // mark the profile as hidden so that it does not show up in the
         // Manage Profiles dialog and is not saved to disk
@@ -430,11 +411,13 @@ bool ProfileManager::deleteProfile(Profile::Ptr profile)
 
 void ProfileManager::setDefaultProfile(const Profile::Ptr &profile)
 {
-    Q_ASSERT(_profiles.contains(profile));
+    Q_ASSERT(findProfile(profile) != _profiles.cend());
 
     const auto oldDefault = _defaultProfile;
     _defaultProfile = profile;
     ProfileModel::instance()->setDefault(profile);
+
+    saveDefaultProfile();
 
     // Setting/unsetting a profile as the default is a sort of a
     // "profile change", useful for updating the icon/font of the
@@ -452,93 +435,90 @@ void ProfileManager::saveDefaultProfile()
         path = writer.getPath(_defaultProfile);
     }
 
-    QFileInfo fileInfo(path);
-
-    KSharedConfigPtr appConfig = KSharedConfig::openConfig();
-    KConfigGroup group = appConfig->group("Desktop Entry");
-    group.writeEntry("DefaultProfile", fileInfo.fileName());
+    KConfigGroup group = m_config->group(QStringLiteral("Desktop Entry"));
+    group.writeEntry("DefaultProfile", QUrl::fromLocalFile(path).fileName());
+    m_config->sync();
 }
 
 void ProfileManager::loadShortcuts()
 {
-    KSharedConfigPtr appConfig = KSharedConfig::openConfig();
-    KConfigGroup shortcutGroup = appConfig->group("Profile Shortcuts");
+    KConfigGroup shortcutGroup = m_config->group(QStringLiteral("Profile Shortcuts"));
 
-    QMap<QString, QString> entries = shortcutGroup.entryMap();
+    const QLatin1String suffix(".profile");
+    auto findByName = [this, suffix](const QString &name) {
+        return std::find_if(_profiles.cbegin(), _profiles.cend(), [&name, suffix](const Profile::Ptr &p) {
+            return p->name() == name //
+                || (p->name() + suffix) == name; // For backwards compatibility
+        });
+    };
 
-    QMapIterator<QString, QString> iter(entries);
-    while (iter.hasNext()) {
-        iter.next();
-
-        QKeySequence shortcut = QKeySequence::fromString(iter.key());
-        QString profilePath = iter.value();
-
-        ShortcutData data;
-
-        // if the file is not an absolute path, look it up
-        QFileInfo fileInfo(profilePath);
-        if (!fileInfo.isAbsolute()) {
-            profilePath = QStandardPaths::locate(QStandardPaths::GenericDataLocation, QStringLiteral("konsole/") + profilePath);
+    const QMap<QString, QString> entries = shortcutGroup.entryMap();
+    for (auto it = entries.cbegin(), endIt = entries.cend(); it != endIt; ++it) {
+        auto profileIt = findByName(it.value());
+        if (profileIt == _profiles.cend()) {
+            continue;
         }
 
-        data.profilePath = profilePath;
-        _shortcuts.insert(shortcut, data);
+        _shortcuts.push_back({*profileIt, QKeySequence::fromString(it.key())});
     }
-}
-
-QString ProfileManager::normalizePath(const QString& path) const {
-    QFileInfo fileInfo(path);
-    const QString location = QStandardPaths::locate(
-            QStandardPaths::GenericDataLocation, QStringLiteral("konsole/") + fileInfo.fileName());
-    return (!fileInfo.isAbsolute()) || location.isEmpty() ? path : fileInfo.fileName();
 }
 
 void ProfileManager::saveShortcuts()
 {
-    KSharedConfigPtr appConfig = KSharedConfig::openConfig();
-    KConfigGroup shortcutGroup = appConfig->group("Profile Shortcuts");
-    shortcutGroup.deleteGroup();
+    if (_profileShortcutsChanged) {
+        _profileShortcutsChanged = false;
 
-    QMapIterator<QKeySequence, ShortcutData> iter(_shortcuts);
-    while (iter.hasNext()) {
-        iter.next();
-        QString shortcutString = iter.key().toString();
-        QString profileName = normalizePath(iter.value().profilePath);
-        shortcutGroup.writeEntry(shortcutString, profileName);
+        KConfigGroup shortcutGroup = m_config->group(QStringLiteral("Profile Shortcuts"));
+        shortcutGroup.deleteGroup(QLatin1String());
+
+        for (const auto &[profile, keySeq] : _shortcuts) {
+            shortcutGroup.writeEntry(keySeq.toString(), profile->name());
+        }
+
+        m_config->sync();
     }
 }
 
-void ProfileManager::setShortcut(Profile::Ptr profile ,
-                                 const QKeySequence& keySequence)
+void ProfileManager::setShortcut(Profile::Ptr profile, const QKeySequence &keySequence)
 {
+    _profileShortcutsChanged = true;
     QKeySequence existingShortcut = shortcut(profile);
-    _shortcuts.remove(existingShortcut);
 
-    if (keySequence.isEmpty()) {
-        return;
+    auto profileIt = std::find_if(_shortcuts.begin(), _shortcuts.end(), [&profile](const ShortcutData &data) {
+        return data.profileKey == profile;
+    });
+    if (profileIt != _shortcuts.end()) {
+        // There is a previous shortcut for this profile, replace it with the new one
+        profileIt->keySeq = keySequence;
+        Q_EMIT shortcutChanged(profileIt->profileKey, profileIt->keySeq);
+    } else {
+        // No previous shortcut for this profile
+        const ShortcutData &newData = _shortcuts.emplace_back(ShortcutData{profile, keySequence});
+        Q_EMIT shortcutChanged(newData.profileKey, newData.keySeq);
     }
 
-    ShortcutData data;
-    data.profileKey = profile;
-    data.profilePath = profile->path();
-    // TODO - This won't work if the profile doesn't
-    // have a path yet
-    _shortcuts.insert(keySequence, data);
-
-    Q_EMIT shortcutChanged(profile, keySequence);
+    auto keySeqIt = std::find_if(_shortcuts.begin(), _shortcuts.end(), [&keySequence, &profile](const ShortcutData &data) {
+        return data.profileKey != profile && data.keySeq == keySequence;
+    });
+    if (keySeqIt != _shortcuts.end()) {
+        // There is a profile with shortcut "keySequence" which has been
+        // associated with another profile >>> unset it
+        Q_EMIT shortcutChanged(keySeqIt->profileKey, {});
+        _shortcuts.erase(keySeqIt);
+    }
 }
 
 QKeySequence ProfileManager::shortcut(Profile::Ptr profile) const
 {
-    QMapIterator<QKeySequence, ShortcutData> iter(_shortcuts);
-    while (iter.hasNext()) {
-        iter.next();
-        if (iter.value().profileKey == profile
-                || iter.value().profilePath == profile->path()) {
-            return iter.key();
-        }
-    }
+    auto it = std::find_if(_shortcuts.cbegin(), _shortcuts.cend(), [&profile](const ShortcutData &data) {
+        return data.profileKey == profile;
+    });
 
-    return QKeySequence();
+    return it != _shortcuts.cend() ? it->keySeq : QKeySequence{};
 }
 
+// ProfileTest is sourcing profile/ProfileManager.cpp to access helper methods
+// automoc though does not support/detect that scenario,
+// so only generates the moc file in the autogen include folder for the normal source build, but not for the test
+// TODO: move internal methods into separate sources and bundle that into the test, or statically export methods
+// #include "moc_ProfileManager.cpp"

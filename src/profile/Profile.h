@@ -10,17 +10,22 @@
 #define PROFILE_H
 
 // Qt
+#include <QColor>
+#include <QFont>
 #include <QHash>
+#include <QKeySequence>
 #include <QStringList>
 #include <QVariant>
-#include <QFont>
-#include <QColor>
-#include <QKeySequence>
 
 // Konsole
-#include "konsoleprofile_export.h"
+#include "konsoleprivate_export.h"
+#include "Enumeration.h"
 
-namespace Konsole {
+#include <map>
+#include <vector>
+
+namespace Konsole
+{
 class ProfileGroup;
 
 /**
@@ -41,7 +46,7 @@ class ProfileGroup;
  * Profiles can be loaded from disk using ProfileReader instances
  * and saved to disk using ProfileWriter instances.
  */
-class KONSOLEPROFILE_EXPORT Profile : public QSharedData
+class KONSOLEPRIVATE_EXPORT Profile : public QSharedData
 {
     Q_GADGET
 
@@ -93,8 +98,8 @@ public:
          */
         Directory,
         /** (QString) The format used for tab titles when running normal
-          * commands.
-          */
+         * commands.
+         */
         LocalTabTitleFormat,
         /** (QString) The format used for tab titles when the session is
          * running a remote command (eg. SSH)
@@ -107,6 +112,9 @@ public:
         /** (bool) If the background color should change to indicate if the window is active
          */
         DimWhenInactive,
+        /** (bool) If a border should be drawn to indicate if the window is active
+         */
+        BorderWhenActive,
         /**
          * (bool) Whether to always invert the colors for text selection.
          */
@@ -142,20 +150,28 @@ public:
         ScrollBarPosition,
         /** (bool) Specifies whether the PageUp/Down will scroll the full
          * height or half height.
-             */
+         */
         ScrollFullPage,
         /** (bool) Specifies whether the lines that are scrolled into view
          * should be highlighted.
-             */
-        HighlightScrolledLines,
-        /** (bool) Specifies whether the terminal will enable Bidirectional
-         * text display
          */
-        ReflowLines,
+        HighlightScrolledLines,
         /** (bool) Specifies whether the terminal will enable Reflow of
          * lines when terminal resizes.
          */
+        ReflowLines,
+        /** (bool) Specifies whether the terminal will enable Bidirectional
+         * text display
+         */
         BidiRenderingEnabled,
+        /** (bool) If true, lines are always LTR. Otherwise, decided by
+         * first strong character as defined by the BiDi algorithm.
+         */
+        BidiLineLTR,
+        /** (bool) Specifies whether the table drawing characters will be
+         * considered strong LTR by the BiDi algorithm.
+         */
+        BidiTableDirOverride,
         /** (bool) Specifies whether text in terminal displays is allowed
          * to blink.
          */
@@ -217,7 +233,7 @@ public:
          * option if the user wants to use a different editor.
          *
          * See Enum::TextEditorCmd
-        */
+         */
         TextEditorCmd,
         /**
          * (QString) This is the command string corresponding to Enum::CustomTextEditor.
@@ -266,6 +282,9 @@ public:
         /** (bool) Whether to use font's line characters instead of the
          * builtin code. */
         UseFontLineCharacters,
+        /** (bool) Whether to use font's Braille characters instead of the
+         * builtin code. */
+        UseFontBrailleCharacters,
         /** (bool) Whether new sessions should be started in the same
          * directory as the currently active session.
          */
@@ -312,7 +331,7 @@ public:
          * Default value is true.
          * See also, MODE_Mouse1007 in the Emulation header, which toggles
          * Alternate Scrolling with escape sequences.
-        */
+         */
         AlternateScrolling,
         /** (int) Keyboard modifiers to show URL hints */
         UrlHintsModifiers,
@@ -322,6 +341,8 @@ public:
         TabColor,
         /** (int) Value of the Dimm Effect */
         DimValue,
+        /** (QColor) Color for focus border */
+        FocusBorderColor,
         /** (bool) Allow Escape sequence for Links.
          * this allows applications to use links in the form of
          * printf '\e]8;;https://www.example.org\e\\example text\e]8;;\e\\\n'
@@ -343,10 +364,77 @@ public:
         /** (bool) If true, text that matches a color in hex format
          *  when hovered by the mouse pointer.
          */
-        ColorFilterEnabled
+        ColorFilterEnabled,
+
+        /** (bool) Allows mouse tracking */
+        AllowMouseTracking,
+
+        /** (int) Show semantic hints (lines between commands, lighter input):
+         * 0 for Never, 1 when showing URL hints, 2 for always
+         */
+        SemanticHints,
+        /** (bool) If true, convert Up/Down arrows when in input mode to Left/Right
+         * key presses that emulate the same cursor movement
+         */
+        SemanticUpDown,
+        /** (bool) If true, move cursor with Left/Right keys when mouse clicks in input area
+         */
+        SemanticInputClick,
+        /** (QFont) Emoji font override
+         */
+        EmojiFont,
+        /** (QColor) Color for scrollbar markers */
+        MarkerColor,
+        /** (double) Size of a scrollbar marker
+         * as a percentage of scrollbar length
+         */
+        MarkerSize,
+        /** (QColor) Color for scrollbar result highlighting lines */
+        SearchLineColor,
+        /** (int) Alpha value - Opacity for the search lines */
+        SearchLineOpacity,
+        /** When to show line numbers.
+         * 0 for Never, 1 when showing URL hints, 2 for always
+         */
+        LineNumbers,
+        /** When to show Red error bars
+         */
+        ErrorBars,
+        /** When to show Red error background
+         */
+        ErrorBackground,
+        /** When to show alternating gray bars
+         */
+        AlternatingBars,
+        /** When to show alternating background
+         */
+        AlternatingBackground,
+        /** Render some sequences of characters with a single drawText() call
+         */
+        WordMode,
+        /** Attribute changes breaks words
+         */
+        WordModeAttr,
+        /** Use word mode for ASCII characters
+         * Used for performance and ligatures
+         */
+        WordModeAscii,
+        /** Use word mode for Brahmic scripts
+         * Improves display when the font is not strictly monospace
+         */
+        WordModeBrahmic,
+        /** Use wcwidth() for problematic characters
+         * soft hyphen (\u00ad) has wcwidth=1, but should not be displayed per Unicode.
+         */
+        IgnoreWcWidth,
+        /** (int) Milliseconds interval between autosave activations
+         */
+        AutoSaveInterval,
     };
 
     Q_ENUM(Property)
+
+    using PropertyMap = std::map<Property, QVariant>;
 
     /**
      * Constructs a new profile
@@ -371,10 +459,10 @@ public:
 
     /**
      * A profile which contains a number of default settings for various
-     * properties.  This can be used as a parent for other profiles or a
+     * properties.  This can be used as a parent for other profiles or as a
      * fallback in case a profile cannot be loaded from disk.
      */
-    void useFallback();
+    void useBuiltin();
 
     /**
      * Changes the parent profile.  When calling the property() method,
@@ -406,28 +494,53 @@ public:
 
     /** Sets the value of the specified @p property to @p value. */
     virtual void setProperty(Property p, const QVariant &value);
+
+    void setProperty(Property p, QVariant &&value);
+
+    /** Sets the Property/value pairs from @p map on this Profile */
+    void assignProperties(const PropertyMap &map);
+    void assignProperties(PropertyMap &&map);
+
     /** Returns true if the specified property has been set in this Profile
      * instance.
      */
     virtual bool isPropertySet(Property p) const;
 
     /** Returns a map of the properties set in this Profile instance. */
-    virtual QHash<Property, QVariant> setProperties() const;
+    virtual const PropertyMap &properties() const;
 
     /** Returns true if no properties have been set in this Profile instance. */
     bool isEmpty() const;
 
     /**
-     * Returns true if this profile is the fallback profile, i.e. the
-     * profile path is "FALLBACK/".
+     * Clears all set properties in this profile. After calling this, isEmpty()
+     * will return true.
      */
-    bool isFallback() const;
+    void clear()
+    {
+        _propertyValues.clear();
+    }
+
+    /**
+     * Returns true if this profile is the built-in profile.
+     */
+    bool isBuiltin() const;
+
+    /**
+     * Returns true if this profile is editable.
+     */
+    bool isEditable() const;
+
+    /**
+     * Returns true if this profile can be deleted.
+     */
+    bool isDeletable() const;
 
     /**
      * Returns true if this is a 'hidden' profile which should not be
      * displayed in menus or saved to disk.
      *
-     * This is used for the fallback profile, in case there are no profiles on
+     * This is true for the built-in profile, in case there are no profiles on
      * disk which can be loaded, or for overlay profiles created to handle
      * command-line arguments which change profile properties.
      */
@@ -527,10 +640,27 @@ public:
         return property<int>(Profile::DimValue);
     }
 
+    /** Convenience method for property<bool>(Profile::BorderWhenActive) */
+    bool borderWhenActive() const
+    {
+        return property<bool>(Profile::BorderWhenActive);
+    }
+
+    QColor focusBorderColor() const
+    {
+        return property<QColor>(Profile::FocusBorderColor);
+    }
+
     /** Convenience method for property<QFont>(Profile::Font) */
     QFont font() const
     {
         return property<QFont>(Profile::Font);
+    }
+
+    /** Convenience method for property<QFont>(Profile::EmojiFont) */
+    QFont emojiFont() const
+    {
+        return property<QFont>(Profile::EmojiFont);
     }
 
     /** Convenience method for property<QString>(Profile::ColorScheme) */
@@ -563,6 +693,18 @@ public:
         return property<bool>(Profile::BidiRenderingEnabled);
     }
 
+    /** Convenience method for property<bool>(Profile::BidiLineLTR) */
+    bool bidiLineLTR() const
+    {
+        return property<bool>(Profile::BidiLineLTR);
+    }
+
+    /** Convenience method for property<bool>(Profile::BidiTableDirOverride) */
+    bool bidiTableDirOverride() const
+    {
+        return property<bool>(Profile::BidiTableDirOverride);
+    }
+
     /** Convenience method for property<bool>(Profile::LineSpacing) */
     int lineSpacing() const
     {
@@ -591,6 +733,12 @@ public:
     bool flowControlEnabled() const
     {
         return property<bool>(Profile::FlowControlEnabled);
+    }
+
+    /** Convenience method for property<int>(Profile::CursorShape) */
+    Enum::CursorShapeEnum cursorShape() const
+    {
+        return static_cast<Enum::CursorShapeEnum>(property<int>(Profile::CursorShape));
     }
 
     /** Convenience method for property<bool>(Profile::UseCustomCursorColor) */
@@ -735,10 +883,30 @@ public:
         return QKeySequence::fromString(property<QString>(Profile::PeekPrimaryKeySequence));
     }
 
+    int semanticHints() const
+    {
+        return property<int>(Profile::SemanticHints);
+    }
+
+    int lineNumbers() const
+    {
+        return property<int>(Profile::LineNumbers);
+    }
+
+    bool semanticUpDown() const
+    {
+        return property<bool>(Profile::SemanticUpDown);
+    }
+
+    bool semanticInputClick() const
+    {
+        return property<bool>(Profile::SemanticInputClick);
+    }
+
     /** Return a list of all properties names and their type
      *  (for use with -p option).
      */
-    const QStringList propertiesInfoList() const;
+    static const std::vector<std::string> &propertiesInfoList();
 
     /**
      * Returns the element from the Property enum associated with the
@@ -763,13 +931,12 @@ private:
     // returns true if the property can be inherited
     static bool canInheritProperty(Property p);
 
-    QHash<Property, QVariant> _propertyValues;
+    PropertyMap _propertyValues;
     Ptr _parent;
 
     bool _hidden;
 
     static QHash<QString, PropertyInfo> PropertyInfoByName;
-    static QHash<Property, PropertyInfo> PropertyInfoByProperty;
 
     // Describes a property.  Each property has a name and group
     // which is used when saving/loading the profile.
@@ -777,9 +944,9 @@ private:
         Property property;
         const char *name;
         const char *group;
-        QVariant::Type type;
+        QVariant defaultValue;
     };
-    static const PropertyInfo DefaultPropertyNames[];
+    static const std::vector<PropertyInfo> DefaultProperties;
 };
 
 inline bool Profile::canInheritProperty(Property p)
@@ -790,22 +957,24 @@ inline bool Profile::canInheritProperty(Property p)
 template<class T>
 inline T Profile::property(Property p) const
 {
-    return property<QVariant>(p).value<T>();
-}
+    auto getVariant = [this, p]() {
+        auto it = _propertyValues.find(p);
+        if (it != _propertyValues.end()) {
+            return it->second;
+        } else if (_parent && canInheritProperty(p)) {
+            return _parent->property<QVariant>(p);
+        } else {
+            return QVariant();
+        }
+    };
 
-template<>
-inline QVariant Profile::property(Property p) const
-{
-    if (_propertyValues.contains(p)) {
-        return _propertyValues[p];
-    } else if (_parent && canInheritProperty(p)) {
-        return _parent->property<QVariant>(p);
-    } else {
-        return QVariant();
+    if constexpr (std::is_same_v<T, QVariant>) {
+        return getVariant();
     }
-}
 
+    const QVariant variant = getVariant();
+    return variant.value<T>();
 }
-Q_DECLARE_METATYPE(Konsole::Profile::Ptr)
+}
 
 #endif // PROFILE_H

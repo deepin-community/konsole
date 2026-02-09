@@ -13,7 +13,6 @@
 
 namespace Konsole
 {
-
 //////////////////////////////////////////////////////////////////////
 // Nothing-based history (no history :-)
 //////////////////////////////////////////////////////////////////////
@@ -25,19 +24,21 @@ public:
 
     bool hasScroll() const override;
 
-    int  getLines() const override;
-    int  getMaxLines() const override;
-    int  getLineLen(const int lineno) const override;
+    int getLines() const override;
+    int getMaxLines() const override;
+    int getLineLen(const int lineno) const override;
     void getCells(const int lineno, const int colno, const int count, Character res[]) const override;
     bool isWrappedLine(const int lineno) const override;
     LineProperty getLineProperty(const int lineno) const override;
+    void setLineProperty(const int lineno, LineProperty prop) override;
 
     void addCells(const Character a[], const int count) override;
-    void addLine(const LineProperty lineProperty = 0) override;
+    void addCellsMove(Character a[], const int count) override;
+    void addLine(const LineProperty lineProperty = LineProperty()) override;
 
     // Modify history (do nothing here)
     void removeCells() override;
-    int reflowLines(const int) override;
+    int reflowLines(const int, std::map<int, int> * = nullptr) override;
 };
 
 }

@@ -8,15 +8,18 @@
 #define INCREMENTALSEARCHBAR_H
 
 // Qt
-#include <QWidget>
 #include <QBitArray>
+#include <QWidget>
+
+#include "konsoleprivate_export.h"
 
 class QAction;
 class QTimer;
 class QLineEdit;
 class QToolButton;
 
-namespace Konsole {
+namespace Konsole
+{
 /**
  * A widget which allows users to search incrementally through a document for a
  * a text string or regular expression.
@@ -38,7 +41,7 @@ namespace Konsole {
  * as a regular expression.
  * The matchRegExpToggled() signal is emitted when this is changed.
  */
-class IncrementalSearchBar : public QWidget
+class KONSOLEPRIVATE_EXPORT IncrementalSearchBar : public QWidget
 {
     Q_OBJECT
 
@@ -54,7 +57,9 @@ public:
         /** Searches use regular expressions */
         RegExp = 2,
         /** Search from the bottom and up **/
-        ReverseSearch = 3
+        ReverseSearch = 3,
+        /** Stop search instead of wrapping **/
+        NoWrap = 4,
     };
 
     /**
@@ -105,6 +110,11 @@ Q_SIGNALS:
     void highlightMatchesToggled(bool);
     /**
      * Emitted when the user toggles the checkbox to indicate whether
+     * the search direction should be reversed.
+     */
+    void reverseSearchToggled(bool);
+    /**
+     * Emitted when the user toggles the checkbox to indicate whether
      * matching for the search text should be case sensitive
      */
     void matchCaseToggled(bool);
@@ -113,6 +123,11 @@ Q_SIGNALS:
      * the search text should be treated as a plain string or a regular expression
      */
     void matchRegExpToggled(bool);
+    /**
+     * Emitted when the user toggles the checkbox to indicate whether
+     * the search should stop instead of wrapping.
+     */
+    void noWrapToggled(bool);
     /** Emitted when the close button is clicked */
     void closeClicked();
     /** Emitted when the return button is pressed in the search box */
@@ -140,6 +155,7 @@ private:
     QAction *_regExpression;
     QAction *_highlightMatches;
     QAction *_reverseSearch;
+    QAction *_noWrap;
     QToolButton *_findNextButton;
     QToolButton *_findPreviousButton;
     QToolButton *_searchFromButton;

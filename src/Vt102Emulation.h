@@ -10,43 +10,48 @@
 
 // Qt
 #include <QHash>
+#include <QMap>
+#include <QMediaPlayer>
 #include <QPair>
 #include <QVector>
+#include <QList>
+
 
 // Konsole
 #include "Emulation.h"
 #include "Screen.h"
+#include "keyboardtranslator/KeyboardTranslator.h"
 
 class QTimer;
 class QKeyEvent;
 
-#define MODE_AppCuKeys       (MODES_SCREEN+0)   // Application cursor keys (DECCKM)
-#define MODE_AppKeyPad       (MODES_SCREEN+1)   //
-#define MODE_Mouse1000       (MODES_SCREEN+2)   // Send mouse X,Y position on press and release
-#define MODE_Mouse1001       (MODES_SCREEN+3)   // Use Hilight mouse tracking
-#define MODE_Mouse1002       (MODES_SCREEN+4)   // Use cell motion mouse tracking
-#define MODE_Mouse1003       (MODES_SCREEN+5)   // Use all motion mouse tracking
-#define MODE_Mouse1005       (MODES_SCREEN+6)   // Xterm-style extended coordinates
-#define MODE_Mouse1006       (MODES_SCREEN+7)   // 2nd Xterm-style extended coordinates
-#define MODE_Mouse1007       (MODES_SCREEN+8)   // XTerm Alternate Scroll mode; also check AlternateScrolling profile property
-#define MODE_Mouse1015       (MODES_SCREEN+9)   // Urxvt-style extended coordinates
-#define MODE_Ansi            (MODES_SCREEN+10)   // Use US Ascii for character sets G0-G3 (DECANM)
-#define MODE_132Columns      (MODES_SCREEN+11)  // 80 <-> 132 column mode switch (DECCOLM)
-#define MODE_Allow132Columns (MODES_SCREEN+12)  // Allow DECCOLM mode
-#define MODE_BracketedPaste  (MODES_SCREEN+13)  // Xterm-style bracketed paste mode
-#define MODE_total           (MODES_SCREEN+14)
+#define MODE_AppCuKeys (MODES_SCREEN + 0) // Application cursor keys (DECCKM)
+#define MODE_AppKeyPad (MODES_SCREEN + 1) //
+#define MODE_Mouse1000 (MODES_SCREEN + 2) // Send mouse X,Y position on press and release
+#define MODE_Mouse1001 (MODES_SCREEN + 3) // Use Highlight mouse tracking
+#define MODE_Mouse1002 (MODES_SCREEN + 4) // Use cell motion mouse tracking
+#define MODE_Mouse1003 (MODES_SCREEN + 5) // Use all motion mouse tracking
+#define MODE_Mouse1005 (MODES_SCREEN + 6) // Xterm-style extended coordinates
+#define MODE_Mouse1006 (MODES_SCREEN + 7) // 2nd Xterm-style extended coordinates
+#define MODE_Mouse1007 (MODES_SCREEN + 8) // XTerm Alternate Scroll mode; also check AlternateScrolling profile property
+#define MODE_Mouse1015 (MODES_SCREEN + 9) // Urxvt-style extended coordinates
+#define MODE_Ansi (MODES_SCREEN + 10) // Use US Ascii for character sets G0-G3 (DECANM)
+#define MODE_132Columns (MODES_SCREEN + 11) // 80 <-> 132 column mode switch (DECCOLM)
+#define MODE_Allow132Columns (MODES_SCREEN + 12) // Allow DECCOLM mode
+#define MODE_BracketedPaste (MODES_SCREEN + 13) // Xterm-style bracketed paste mode
+#define MODE_Sixel (MODES_SCREEN + 14) // Xterm-style bracketed paste mode
+#define MODE_total (MODES_SCREEN + 15)
 
-namespace Konsole {
-extern unsigned short vt100_graphics[32];
-
+namespace Konsole
+{
 struct CharCodes {
     // coding info
     char charset[4]; //
-    int cu_cs;       // actual charset.
-    bool graphic;    // Some VT100 tricks
-    bool pound;      // Some VT100 tricks
+    int cu_cs; // actual charset.
+    bool graphic; // Some VT100 tricks
+    bool pound; // Some VT100 tricks
     bool sa_graphic; // saved graphic
-    bool sa_pound;   // saved pound
+    bool sa_pound; // saved pound
 };
 
 /**
@@ -59,7 +64,7 @@ struct CharCodes {
  * sequences.
  *
  */
-class Vt102Emulation : public Emulation
+class KONSOLEPRIVATE_EXPORT Vt102Emulation : public Emulation
 {
     Q_OBJECT
 
@@ -70,7 +75,7 @@ public:
 
     // reimplemented from Emulation
     void clearEntireScreen() override;
-    void reset() override;
+    void reset(bool softReset = false, bool preservePrompt = false) override;
     char eraseChar() const override;
 
 public Q_SLOTS:
@@ -80,18 +85,20 @@ public Q_SLOTS:
     void sendKeyEvent(QKeyEvent *) override;
     void sendMouseEvent(int buttons, int column, int line, int eventType) override;
     void focusChanged(bool focused) override;
+    void clearHistory() override;
 
 protected:
     // reimplemented from Emulation
     void setMode(int mode) override;
     void resetMode(int mode) override;
-    void receiveChar(uint cc) override;
+    void receiveChars(const QVector<uint> &chars) override;
 
 private Q_SLOTS:
     // Causes sessionAttributeChanged() to be emitted for each (int,QString)
     // pair in _pendingSessionAttributesUpdates.
     // Used to buffer multiple attribute updates in the current session
     void updateSessionAttributes();
+    void deletePlayer(QMediaPlayer::MediaStatus);
 
 private:
     unsigned int applyCharset(uint c);
@@ -103,7 +110,7 @@ private:
     void resetCharset(int scrno);
 
     void setMargins(int top, int bottom);
-    //set margins for all screens back to their defaults
+    // set margins for all screens back to their defaults
     void setDefaultMargins();
 
     // returns true if 'mode' is set or false otherwise
@@ -117,33 +124,137 @@ private:
     void resetModes();
 
     void resetTokenizer();
-#define MAX_TOKEN_LENGTH 256 // Max length of tokens (e.g. window title)
     void addToCurrentToken(uint cc);
-    uint tokenBuffer[MAX_TOKEN_LENGTH]; //FIXME: overflow?
     int tokenBufferPos;
-#define MAXARGS 15
+
+protected:
+    QList<char32_t> tokenBuffer;
+
+private:
+#define MAXARGS 16
     void addDigit(int dig);
     void addArgument();
-    int argv[MAXARGS];
-    int argc;
+    void addSub();
+
+    struct subParam {
+        int value[MAXARGS]; // value[0] unused, it would correspond to the containing param value
+        int count;
+    };
+
+    struct {
+        int value[MAXARGS];
+        struct subParam sub[MAXARGS];
+        int count;
+        bool hasSubParams;
+    } params = {};
+
     void initTokenizer();
+
+    enum ParserStates {
+        Ground,
+        Escape,
+        EscapeIntermediate,
+        CsiEntry,
+        CsiParam,
+        CsiIntermediate,
+        CsiIgnore,
+        DcsEntry,
+        DcsParam,
+        DcsIntermediate,
+        DcsPassthrough,
+        DcsIgnore,
+        OscString,
+        SosPmApcString,
+
+        Vt52Escape,
+        Vt52CupRow,
+        Vt52CupColumn,
+    };
+
+    enum {
+        Sos,
+        Pm,
+        Apc,
+    } _sosPmApc;
+
+    enum osc {
+        // https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Operating-System-Commands
+        ReportColors = 4,
+        CursorColor = 12,
+        Clipboard = 52,
+        KittyNotification = 99,
+        ResetColors = 104,
+        // https://gitlab.freedesktop.org/Per_Bothner/specifications/blob/master/proposals/semantic-prompts.md
+        SemanticPrompts = 133,
+        // https://chromium.googlesource.com/apps/libapps/+/master/hterm/doc/ControlSequences.md#OSC
+        Notification = 777,
+        Image = 1337,
+    };
+
+    ParserStates _state = Ground;
+    bool _ignore = false;
+    int _nIntermediate = 0;
+    unsigned char _intermediate[1];
+    // Used to get expected behaviour in emulated up/down movement in REPL mode.
+    int _targetCol = -1;
+
+    void switchState(const ParserStates newState, const uint cc);
+    void esc_dispatch(const uint cc);
+    void clear();
+    void collect(const uint cc);
+    void param(const uint cc);
+    void csi_dispatch(const uint cc);
+    void osc_start();
+    void osc_put(const uint cc);
+    void osc_end(const uint cc);
+    void hook(const uint cc);
+    void unhook();
+    void put(const uint cc);
+    void apc_start(const uint cc);
+    void apc_put(const uint cc);
+    void apc_end();
+
+    // State machine for escape sequences containing large amount of data
+    int tokenState;
+    const char *tokenStateChange;
+    int tokenPos;
+    QByteArray tokenData;
 
     // Set of flags for each of the ASCII characters which indicates
     // what category they fall into (printable character, control, digit etc.)
     // for the purposes of decoding terminal output
     int charClass[256];
 
-    void reportDecodingError();
+    QByteArray imageData;
+    quint32 imageId;
+    QMap<char, qint64> savedKeys;
 
-    void processToken(int code, int p, int q);
-    void processSessionAttributeRequest(int tokenSize);
+protected:
+    virtual void reportDecodingError(int token);
 
+    virtual void processToken(int code, int p, int q);
+    virtual void processSessionAttributeRequest(const int tokenSize, const uint terminator);
+    virtual void processChecksumRequest(int argc, int argv[]);
+
+private:
+    void processGraphicsToken(int tokenSize);
+
+    void sendGraphicsReply(const QString &params, const QString &error);
     void reportTerminalType();
+    void reportTertiaryAttributes();
     void reportSecondaryAttributes();
+    void reportVersion();
     void reportStatus();
     void reportAnswerBack();
     void reportCursorPosition();
+    void reportPixelSize();
+    void reportCellSize();
+    void iTermReportCellSize();
+    void reportSize();
+    void reportColor(int c, QColor color);
     void reportTerminalParms(int p);
+
+    void emulateUpDown(int up, KeyboardTranslator::Entry entry, QByteArray &textToSend, int toCol = -1);
 
     // clears the screen and resizes it to the specified
     // number of columns
@@ -163,6 +274,33 @@ private:
         bool mode[MODE_total];
     };
 
+    static constexpr int NotificationActionNone = 0;
+    static constexpr int NotificationActionReport = 1;
+    static constexpr int NotificationActionFocus = 2;
+
+    enum class KittyNotificationOption {
+        None,
+        Always,
+        Unfocused,
+        Invisible,
+    };
+
+    struct KittyNotificationState {
+        qint64 serial;
+        QString applicationName;
+        QString body;
+        QString title;
+        QList<QString> iconNames;
+        KittyNotificationOption option = KittyNotificationOption::Always;
+        int urgency = 1;
+        int action = NotificationActionNone;
+        int closeSignal = 0;
+        QList<QString> buttons;
+    };
+
+    qint64 _kittyNotificationSerial = 0;
+    QMap<QString, KittyNotificationState> _kittyNotifications;
+
     TerminalState _currentModes;
     TerminalState _savedModes;
 
@@ -174,6 +312,37 @@ private:
     QTimer *_sessionAttributesUpdateTimer;
 
     bool _reportFocusEvents;
+
+    QColor colorTable[256];
+
+    // Sixel:
+#define MAX_SIXEL_COLORS 256
+#define MAX_IMAGE_DIM 16384
+    void sixelQuery(int query);
+    bool processSixel(uint cc);
+    void SixelModeEnable(int width, int height /*, bool preserveBackground*/);
+    void SixelModeAbort();
+    void SixelModeDisable();
+    void SixelColorChangeRGB(const int index, int red, int green, int blue);
+    void SixelColorChangeHSL(const int index, int hue, int saturation, int value);
+    void SixelCharacterAdd(uint8_t character, int repeat = 1);
+    bool m_SixelPictureDefinition = false;
+    bool m_SixelStarted = false;
+    QImage m_currentImage;
+    int m_currentX = 0;
+    int m_verticalPosition = 0;
+    uint8_t m_currentColor = 0;
+    bool m_preserveBackground = true;
+    QPair<int, int> m_aspect = qMakePair(1, 1);
+    bool m_SixelScrolling = true;
+    QSize m_actualSize; // For efficiency reasons, we keep the image in memory larger than what the end result is
+
+    // Kitty
+    QHash<int, QPixmap> _graphicsImages;
+    // For kitty graphics protocol - image cache
+    int getFreeGraphicsImageId();
+
+    QMediaPlayer *player;
 };
 
 }

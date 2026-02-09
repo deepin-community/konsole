@@ -1,4 +1,186 @@
+konsole (4:25.04.2-1) unstable; urgency=medium
+
+  [ Aurélien COUDERC ]
+  * New upstream release (25.04.1).
+    - Update kconf update script version to 6.
+    - Wrap output it html document & body. (kde#500515)
+    - Allow /path/to/file.cpp:123:123 paths. (kde#501004)
+    - Fix search wrapping behavior at boundaries. (kde#396510)
+    - Fix: disable copy action even when semantic integration is detected.
+    - Feat(TerminalDisplay): Copy to X11 selection immediately on mouse release.
+  * New upstream release (25.04.2).
+    - Clear the arguments if the command is not found.
+  * Drop backported commit now part of the upstream release.
+
+ -- Aurélien COUDERC <coucouf@debian.org>  Tue, 17 Jun 2025 08:52:48 +0200
+
+konsole (4:25.04.0-2) unstable; urgency=medium
+
+  [ Aurélien COUDERC ]
+  * Point upstream source to invent git repo.
+
+  [ Salvo 'LtWorf' Tomaselli ]
+  * Patch from upstream to fix CVE-2025-49091
+
+ -- Salvo 'LtWorf' Tomaselli <ltworf@debian.org>  Tue, 10 Jun 2025 19:48:29 +0200
+
+konsole (4:25.04.0-1) unstable; urgency=medium
+
+  [ Aurélien COUDERC ]
+  * New upstream release (25.04.0).
+
+ -- Aurélien COUDERC <coucouf@debian.org>  Thu, 17 Apr 2025 21:45:00 +0200
+
+konsole (4:25.03.90-1) unstable; urgency=medium
+
+  [ Aurélien COUDERC ]
+  * New upstream release (25.03.90).
+  * Bump Standards-Version to 4.7.2, no change required.
+
+ -- Aurélien COUDERC <coucouf@debian.org>  Fri, 11 Apr 2025 23:04:44 +0200
+
+konsole (4:24.12.0-1) unstable; urgency=medium
+
+  [ Aurélien COUDERC ]
+  * New upstream release (24.12.0).
+  * Update build-deps and deps with the info from cmake.
+
+ -- Aurélien COUDERC <coucouf@debian.org>  Sun, 22 Dec 2024 22:07:28 +0100
+
+konsole (4:24.08.0-2) unstable; urgency=medium
+
+  [ Aurélien COUDERC ]
+  * Update project homepage.
+  * Release to unstable.
+
+ -- Aurélien COUDERC <coucouf@debian.org>  Wed, 27 Nov 2024 08:27:29 +0100
+
+konsole (4:24.08.0-1) experimental; urgency=medium
+
+  [ Sandro Knauß ]
+  * Add breaks for konsole-kpart on yakuake << 24.05.2.
+
+  [ Aurélien COUDERC ]
+  * New upstream release (24.08.0).
+  * Update build-deps and deps with the info from cmake.
+  * Remove obsolete /etc/xdg/konsolerc config file.
+  * Update the list of installed files.
+  * Fix permissions of installed files.
+  * Review copyright information.
+
+ -- Aurélien COUDERC <coucouf@debian.org>  Sat, 07 Sep 2024 00:07:33 +0200
+
+konsole (4:24.05.2-1) experimental; urgency=medium
+
+  * Team upload.
+
+  [ Jesse Rhodes ]
+  * New upstream release (24.05.2-1).
+  * Update build-deps with info from cmake.
+  * Bump Standards-Version to 4.7.0 (no changes needed).
+  * Update list of installed files from build system.
+  * Update lintian overrides.
+
+ -- Jesse Rhodes <jesse@sney.ca>  Wed, 17 Jul 2024 21:39:58 -0400
+
+konsole (4:23.08.1-1) unstable; urgency=medium
+
+  * Team upload.
+
+  [ Jesse Rhodes ]
+  * New upstream release (23.08.1).
+  * Add build-dep on qtmultimedia5-dev as required by cmake. 
+  * Update list of files installed from build logs.
+
+ -- Jesse Rhodes <jesse@sney.ca>  Thu, 21 Sep 2023 19:14:35 -0400
+
+konsole (4:22.12.3-1) unstable; urgency=medium
+
+  [ Aurélien COUDERC ]
+  * New upstream release (22.12.3).
+  * Update build-deps and deps with the info from cmake.
+
+ -- Aurélien COUDERC <coucouf@debian.org>  Wed, 01 Mar 2023 11:57:56 +0100
+
+konsole (4:22.12.2-1) unstable; urgency=medium
+
+  * Team upload.
+  * New upstream release.
+  * Re-export upstream signing key without extra signatures.
+  * Remove inactive Uploaders.
+  * Modernize building:
+    - add the dh-sequence-kf5 build dependency to use the kf5 addon
+      automatically, removing pkg-kde-tools
+    - drop all the manually specified addons and buildsystem for dh
+
+ -- Pino Toscano <pino@debian.org>  Sun, 05 Feb 2023 10:08:50 +0100
+
+konsole (4:22.12.1-1) unstable; urgency=medium
+
+  [ Aurélien COUDERC ]
+  * New upstream release (22.12.1).
+  * Bump Standards-Version to 4.6.2, no change required.
+  * Add Albert Astals Cid’s master key to upstream signing keys.
+
+ -- Aurélien COUDERC <coucouf@debian.org>  Fri, 06 Jan 2023 23:38:17 +0100
+
+konsole (4:22.12.0-2) unstable; urgency=medium
+
+  * Upload with a correctly released changelog.
+
+ -- Aurélien COUDERC <coucouf@debian.org>  Sat, 10 Dec 2022 16:04:48 +0100
+
+konsole (4:22.12.0-1) unstable; urgency=medium
+
+  [ Aurélien COUDERC ]
+  * New upstream release (22.08.3).
+  * New upstream release (22.11.90).
+  * Update build-deps and deps with the info from cmake.
+  * New upstream release (22.12.0).
+  * Refresh lintian overrides.
+
+ -- Aurélien COUDERC <coucouf@debian.org>  Sat, 10 Dec 2022 00:13:01 +0100
+
+konsole (4:22.08.1-1) unstable; urgency=medium
+
+  [ Aurélien COUDERC ]
+  * New upstream release (22.08.1).
+  * Bump Standards-Version to 4.6.1, no change required.
+  * Drop patch upstream-a6fce70f-fix-scroll-position-jumps.patch applied
+    upstream.
+  * Remove useless lintian overrides file or the debug package.
+
+ -- Aurélien COUDERC <coucouf@debian.org>  Wed, 12 Oct 2022 13:42:04 +0200
+
+konsole (4:22.04.1-1) unstable; urgency=medium
+
+  [ Aurélien COUDERC ]
+  * New upstream release (22.04.1).
+  * Update build-deps and deps with the info from cmake.
+  * Update the list of installed files from build logs.
+  * Backport upstream commit to fix scroll position jumps.
+
+ -- Aurélien COUDERC <coucouf@debian.org>  Sat, 28 May 2022 10:26:00 +0200
+
+konsole (4:21.12.3-1) unstable; urgency=medium
+
+  [ Aurélien COUDERC ]
+  * New upstream release (21.12.3).
+  * Rewrite copyright information from upstream SPDX info.
+
+ -- Aurélien COUDERC <coucouf@debian.org>  Mon, 07 Mar 2022 08:33:40 +0100
+
+konsole (4:21.12.2-1) unstable; urgency=medium
+
+  * Team upload.
+  * New upstream release.
+  * CI: enable again blhc, as it works fine now with blhc 0.13.
+  * Update lintian overrides.
+
+ -- Pino Toscano <pino@debian.org>  Sun, 27 Feb 2022 12:15:13 +0100
+
 konsole (4:21.08.2-1) unstable; urgency=medium
+
   [ Rik Mills ]
   * Fix mismatched and obsolete lintian overrides.
 

@@ -3,42 +3,42 @@ Section: kde
 Priority: optional
 Maintainer: Debian Qt/KDE Maintainers <debian-qt-kde@lists.debian.org>
 Uploaders: Aurélien COUDERC <coucouf@debian.org>,
-           Sune Vuorela <sune@debian.org>,
-           Norbert Preining <norbert@preining.info>,
-Build-Depends: cmake (>= 3.13~),
-               debhelper-compat (= 13),
-               extra-cmake-modules (>= 5.71.0~),
+Build-Depends: debhelper-compat (= 13),
+               dh-sequence-kf6,
+               cmake (>= 3.16~),
+               extra-cmake-modules (>= 6.0.0~),
                gettext,
-               kinit-dev (>= 5.71.0~),
-               libkf5bookmarks-dev (>= 5.71.0~),
-               libkf5completion-dev (>= 5.71.0~),
-               libkf5config-dev (>= 5.71.0~),
-               libkf5configwidgets-dev (>= 5.71.0~),
-               libkf5coreaddons-dev (>= 5.71.0~),
-               libkf5crash-dev (>= 5.71.0~),
-               libkf5dbusaddons-dev (>= 5.71.0~),
-               libkf5doctools-dev (>= 5.71.0~),
-               libkf5globalaccel-dev (>= 5.71.0~),
-               libkf5guiaddons-dev (>= 5.71.0~),
-               libkf5i18n-dev (>= 5.71.0~),
-               libkf5iconthemes-dev (>= 5.71.0~),
-               libkf5kio-dev (>= 5.71.0~),
-               libkf5newstuff-dev (>= 5.71.0~),
-               libkf5notifications-dev (>= 5.71.0~),
-               libkf5notifyconfig-dev (>= 5.71.0~),
-               libkf5parts-dev (>= 5.71.0~),
-               libkf5pty-dev (>= 5.71.0~),
-               libkf5service-dev (>= 5.71.0~),
-               libkf5textwidgets-dev (>= 5.71.0~),
-               libkf5widgetsaddons-dev (>= 5.71.0~),
-               libkf5windowsystem-dev (>= 5.71.0~),
-               libkf5xmlgui-dev (>= 5.71.0~),
+               libicu-dev (>= 61.0~),
+               libkf6bookmarks-dev (>= 6.0.0~),
+               libkf6config-dev (>= 6.0.0~),
+               libkf6configwidgets-dev (>= 6.0.0~),
+               libkf6coreaddons-dev (>= 6.0.0~),
+               libkf6crash-dev (>= 6.0.0~),
+               libkf6dbusaddons-dev (>= 6.0.0~),
+               libkf6doctools-dev (>= 6.0.0~),
+               libkf6globalaccel-dev (>= 6.0.0~),
+               libkf6guiaddons-dev (>= 6.0.0~),
+               libkf6i18n-dev (>= 6.0.0~),
+               libkf6iconthemes-dev (>= 6.0.0~),
+               libkf6kio-dev (>= 6.0.0~),
+               libkf6newstuff-dev (>= 6.0.0~),
+               libkf6notifications-dev (>= 6.0.0~),
+               libkf6notifyconfig-dev (>= 6.0.0~),
+               libkf6parts-dev (>= 6.0.0~),
+               libkf6pty-dev (>= 6.0.0~),
+               libkf6service-dev (>= 6.0.0~),
+               libkf6textwidgets-dev (>= 6.0.0~),
+               libkf6widgetsaddons-dev (>= 6.0.0~),
+               libkf6windowsystem-dev (>= 6.0.0~),
+               libkf6xmlgui-dev (>= 6.0.0~),
                libx11-dev,
-               pkg-kde-tools (>= 0.15.16~),
-               qtbase5-dev (>= 5.15.0~),
-Standards-Version: 4.6.0
+               qt6-5compat-dev (>= 6.5.0~),
+               qt6-base-dev (>= 6.5.0~),
+               qt6-multimedia-dev (>= 6.5.0~),
+               zlib1g-dev,
+Standards-Version: 4.7.2
 Rules-Requires-Root: no
-Homepage: https://apps.kde.org/en/konsole
+Homepage: https://konsole.kde.org/
 Vcs-Browser: https://salsa.debian.org/qt-kde-team/kde/konsole
 Vcs-Git: https://salsa.debian.org/qt-kde-team/kde/konsole.git
 
@@ -47,8 +47,8 @@ Architecture: any
 Depends: konsole-kpart (= ${binary:Version}),
          ${misc:Depends},
          ${shlibs:Depends},
-Suggests: lrzsz
-Provides: x-terminal-emulator
+Suggests: lrzsz,
+Provides: x-terminal-emulator,
 Description: X terminal emulator
  Konsole is a terminal emulator built on the KDE Platform. It can contain
  multiple terminal sessions inside one window using detachable tabs.
@@ -58,9 +58,9 @@ Description: X terminal emulator
 
 Package: konsole-kpart
 Architecture: any
-Depends: ${misc:Depends}, ${shlibs:Depends}
-Breaks: konsole (<< 4:17.08.3~)
-Replaces: konsole (<< 4:17.08.3~)
+Depends: ${misc:Depends}, ${shlibs:Depends},
+Breaks: konsole (<< 4:17.08.3~), yakuake (<< 24.05.2~),
+Replaces: konsole (<< 4:17.08.3~),
 Description: Konsole plugin for Qt applications
  Konsole is a terminal emulator built on the KDE Platform. It can contain
  multiple terminal sessions inside one window using detachable tabs.

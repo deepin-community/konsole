@@ -6,50 +6,58 @@
 
 // To time the creation and total launch time (i. e. until window is
 // visible/responsive):
-//#define PROFILE_STARTUP
+// #define PROFILE_STARTUP
 
 // Own
 #include "Application.h"
-#include "MainWindow.h"
-#include "config-konsole.h"
 #include "KonsoleSettings.h"
+#include "MainWindow.h"
 #include "ViewManager.h"
+#include "config-konsole.h"
 #include "widgets/ViewContainer.h"
 
 // OS specific
-#include <qplatformdefs.h>
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QDir>
 #include <QProxyStyle>
 #include <QStandardPaths>
-#include <QDir>
+#include <qplatformdefs.h>
 
 // KDE
 #include <KAboutData>
-#include <KLocalizedString>
 #include <KCrash>
-#include <Kdelibs4ConfigMigrator>
-#include <Kdelibs4Migration>
-#include <kdbusservice.h>
+#include <KIconTheme>
+#include <KLocalizedString>
+
+#if HAVE_DBUS
+#include <KDBusService>
+#endif
+
+#define HAVE_STYLE_MANAGER __has_include(<KStyleManager>)
+#if HAVE_STYLE_MANAGER
+#include <KStyleManager>
+#endif
 
 using Konsole::Application;
 
 #ifdef PROFILE_STARTUP
+#include <QDebug>
 #include <QElapsedTimer>
 #include <QTimer>
-#include <QDebug>
 #endif
 
 // fill the KAboutData structure with information about contributors to Konsole.
 void fillAboutData(KAboutData &aboutData);
 
 // check and report whether this konsole instance should use a new konsole
-// process, or re-use an existing konsole process.
+// process, or reuse an existing konsole process.
 bool shouldUseNewProcess(int argc, char *argv[]);
 
 // restore sessions saved by KDE.
 void restoreSession(Application &app);
 
+#if HAVE_DBUS
 // Workaround for a bug in KDBusService: https://bugs.kde.org/show_bug.cgi?id=355545
 // It calls exit(), but the program can't exit before the QApplication is deleted:
 // https://bugreports.qt.io/browse/QTBUG-48709
@@ -60,21 +68,66 @@ void deleteQApplication()
         delete qApp;
     }
 }
+#endif
 
 // This override resolves following problem: since some qt version if
 // XDG_CURRENT_DESKTOP ≠ kde, then pressing and immediately releasing Alt
 // key makes focus get stuck in QMenu.
 // Upstream report: https://bugreports.qt.io/browse/QTBUG-77355
-class MenuStyle : public QProxyStyle {
+class MenuStyle : public QProxyStyle
+{
 public:
-    int styleHint(const StyleHint stylehint,
-                  const QStyleOption *opt,
-                  const QWidget *widget,
-                  QStyleHintReturn *returnData) const override {
-        return (stylehint == QStyle::SH_MenuBar_AltKeyNavigation)
-            ? 0 : QProxyStyle::styleHint(stylehint, opt, widget, returnData);
+    MenuStyle(const QString &name)
+        : QProxyStyle(name)
+    {
+    }
+
+    int styleHint(const StyleHint stylehint, const QStyleOption *opt, const QWidget *widget, QStyleHintReturn *returnData) const override
+    {
+        return (stylehint == QStyle::SH_MenuBar_AltKeyNavigation) ? 0 : QProxyStyle::styleHint(stylehint, opt, widget, returnData);
     }
 };
+
+// Used to control migrating config entries.
+// Increment when there are new keys to migrate.
+static int CurrentConfigVersion = 1;
+
+static void migrateRenamedConfigKeys()
+{
+    KSharedConfigPtr konsoleConfig = KSharedConfig::openConfig(QStringLiteral("konsolerc"));
+    KConfigGroup verGroup = konsoleConfig->group(QStringLiteral("General"));
+    const int savedVersion = verGroup.readEntry<int>("ConfigVersion", 0);
+    if (savedVersion < CurrentConfigVersion) {
+        struct KeyInfo {
+            const char *groupName;
+            const char *oldKeyName;
+            const char *newKeyName;
+        };
+
+        static const KeyInfo keys[] = {{"KonsoleWindow", "SaveGeometryOnExit", "RememberWindowSize"}};
+
+        // Migrate renamed config keys
+        for (const auto &[group, oldName, newName] : keys) {
+            KConfigGroup cg = konsoleConfig->group(QLatin1String(group));
+            if (cg.exists() && cg.hasKey(oldName)) {
+                const bool value = cg.readEntry(oldName, false);
+                cg.deleteEntry(oldName);
+                cg.writeEntry(newName, value);
+            }
+        }
+
+        // With 5.93 KColorSchemeManager from KConfigWidgets, handles the loading
+        // and saving of the widget color scheme, and uses "ColorScheme" as the
+        // entry name, so clean-up here
+        KConfigGroup cg(konsoleConfig, QStringLiteral("UiSettings"));
+        const QString schemeName = cg.readEntry("WindowColorScheme");
+        cg.deleteEntry("WindowColorScheme");
+        cg.writeEntry("ColorScheme", schemeName);
+
+        verGroup.writeEntry("ConfigVersion", CurrentConfigVersion);
+        konsoleConfig->sync();
+    }
+}
 
 // ***
 // Entry point into the Konsole terminal application.
@@ -82,34 +135,48 @@ public:
 int main(int argc, char *argv[])
 {
 #ifdef PROFILE_STARTUP
-    QElapsedTimer timer; timer.start();
+    QElapsedTimer timer;
+    timer.start();
 #endif
 
-    // enable high dpi support
-    QCoreApplication::setAttribute(Qt::AA_UseHighDpiPixmaps, true);
-    QCoreApplication::setAttribute(Qt::AA_EnableHighDpiScaling, true);
+    /**
+     * trigger initialisation of proper icon theme
+     */
+#if KICONTHEMES_VERSION >= QT_VERSION_CHECK(6, 3, 0)
+    KIconTheme::initTheme();
+#endif
 
-    // Check if any of the arguments makes it impossible to re-use an existing process.
+#if HAVE_DBUS
+    // Check if any of the arguments makes it impossible to reuse an existing process.
     // We need to do this manually and before creating a QApplication, because
     // QApplication takes/removes the Qt specific arguments that are incompatible.
     const bool needNewProcess = shouldUseNewProcess(argc, argv);
     if (!needNewProcess) { // We need to avoid crashing
         needToDeleteQApplication = true;
     }
+#endif
 
     auto app = new QApplication(argc, argv);
-    app->setStyle(new MenuStyle());
 
-#if defined(Q_OS_MACOS)
-    // this ensures that Ctrl and Meta are not swapped, so CTRL-C and friends
-    // will work correctly in the terminal
-    app->setAttribute(Qt::AA_MacDontSwapCtrlAndMeta);
-
-    // KDE's menuBar()->isTopLevel() hasn't worked in a while.
-    // For now, put menus inside Konsole window; this also make
-    // the keyboard shortcut to show menus look reasonable.
-    app->setAttribute(Qt::AA_DontUseNativeMenuBar);
+#if HAVE_STYLE_MANAGER
+    /**
+     * trigger initialisation of proper application style
+     */
+    KStyleManager::initStyle();
+#else
+    /**
+     * For Windows and macOS: use Breeze if available
+     * Of all tested styles that works the best for us
+     */
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
+    QApplication::setStyle(QStringLiteral("breeze"));
 #endif
+#endif
+
+    // fix the alt key, ensure we keep the current selected style as base
+    app->setStyle(new MenuStyle(app->style()->name()));
+
+    migrateRenamedConfigKeys();
 
     app->setWindowIcon(QIcon::fromTheme(QStringLiteral("utilities-terminal")));
 
@@ -120,7 +187,7 @@ int main(int argc, char *argv[])
                      QStringLiteral(KONSOLE_VERSION),
                      i18nc("@title", "Terminal emulator"),
                      KAboutLicense::GPL_V2,
-                     i18nc("@info:credit", "(c) 1997-2021, The Konsole Developers"),
+                     i18nc("@info:credit", "(c) 1997-2022, The Konsole Developers"),
                      QString(),
                      QStringLiteral("https://konsole.kde.org/"));
     fillAboutData(about);
@@ -141,16 +208,14 @@ int main(int argc, char *argv[])
     parser->process(args);
     about.processCommandLine(parser.data());
 
-
+#if HAVE_DBUS
     /// ! DON'T TOUCH THIS ! ///
-    const KDBusService::StartupOption startupOption = Konsole::KonsoleSettings::useSingleInstance() && !needNewProcess ?
-        KDBusService::Unique :
-        KDBusService::Multiple;
+    const KDBusService::StartupOption startupOption =
+        Konsole::KonsoleSettings::useSingleInstance() && !needNewProcess ? KDBusService::Unique : KDBusService::Multiple;
     /// ! DON'T TOUCH THIS ! ///
     // If you need to change something here, add your logic _at the bottom_ of
     // shouldUseNewProcess(), after reading the explanations there for why you
     // probably shouldn't.
-
 
     atexit(deleteQApplication);
     // Ensure that we only launch a new instance if we need to
@@ -158,42 +223,17 @@ int main(int argc, char *argv[])
     KDBusService dbusService(startupOption | KDBusService::NoExitOnFailure);
 
     needToDeleteQApplication = false;
-
-    Kdelibs4ConfigMigrator migrate(QStringLiteral("konsole"));
-    migrate.setConfigFiles({QStringLiteral("konsolerc"), QStringLiteral("konsole.notifyrc")});
-    migrate.setUiFiles({QStringLiteral("sessionui.rc"), QStringLiteral("partui.rc"), QStringLiteral("konsoleui.rc")});
-
-    if (migrate.migrate()) {
-        Kdelibs4Migration dataMigrator;
-        const QString sourceBasePath = dataMigrator.saveLocation("data", QStringLiteral("konsole"));
-        const QString targetBasePath = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/konsole/");
-        QString targetFilePath;
-
-        QDir sourceDir(sourceBasePath);
-        QDir targetDir(targetBasePath);
-
-        if (sourceDir.exists()) {
-            if (!targetDir.exists()) {
-                QDir().mkpath(targetBasePath);
-            }
-            const QStringList fileNames = sourceDir.entryList(QDir::Files | QDir::NoDotAndDotDot | QDir::NoSymLinks);
-            for (const QString &fileName : fileNames) {
-                targetFilePath = targetBasePath + fileName;
-                if (!QFile::exists(targetFilePath)) {
-                    QFile::copy(sourceBasePath + fileName, targetFilePath);
-                }
-            }
-        }
-    }
+#endif
 
     // If we reach this location, there was no existing copy of Konsole
     // running, so create a new instance.
     Application konsoleApp(parser, customCommand);
 
+#if HAVE_DBUS
     // The activateRequested() signal is emitted when a second instance
     // of Konsole is started.
-    QObject::connect(&dbusService, &KDBusService::activateRequested, &konsoleApp,
-                     &Application::slotActivateRequested);
+    QObject::connect(&dbusService, &KDBusService::activateRequested, &konsoleApp, &Application::slotActivateRequested);
+#endif
 
     if (app->isSessionRestored()) {
         restoreSession(konsoleApp);
@@ -238,18 +278,18 @@ bool shouldUseNewProcess(int argc, char *argv[])
         arguments.append(QString::fromLocal8Bit(argv[i]));
     }
 
+    if (arguments.contains(QLatin1String("--force-reuse"))) {
+        return false;
+    }
+
     // take Qt options into consideration
     QStringList qtProblematicOptions;
-    qtProblematicOptions << QStringLiteral("--session")
-                         << QStringLiteral("--name")
-                         << QStringLiteral("--reverse")
-                         << QStringLiteral("--stylesheet")
+    qtProblematicOptions << QStringLiteral("--session") << QStringLiteral("--name") << QStringLiteral("--reverse") << QStringLiteral("--stylesheet")
                          << QStringLiteral("--graphicssystem");
-#if HAVE_X11
-    qtProblematicOptions << QStringLiteral("--display")
-                         << QStringLiteral("--visual");
+#if WITH_X11
+    qtProblematicOptions << QStringLiteral("--display") << QStringLiteral("--visual");
 #endif
-    for (const QString &option : qAsConst(qtProblematicOptions)) {
+    for (const QString &option : std::as_const(qtProblematicOptions)) {
         if (arguments.contains(option)) {
             return true;
         }
@@ -257,13 +297,12 @@ bool shouldUseNewProcess(int argc, char *argv[])
 
     // take KDE options into consideration
     QStringList kdeProblematicOptions;
-    kdeProblematicOptions << QStringLiteral("--config")
-                          << QStringLiteral("--style");
-#if HAVE_X11
+    kdeProblematicOptions << QStringLiteral("--config") << QStringLiteral("--style");
+#if WITH_X11
     kdeProblematicOptions << QStringLiteral("--waitforwm");
 #endif
 
-    for (const QString &option : qAsConst(kdeProblematicOptions)) {
+    for (const QString &option : std::as_const(kdeProblematicOptions)) {
         if (arguments.contains(option)) {
             return true;
         }
@@ -272,8 +311,7 @@ bool shouldUseNewProcess(int argc, char *argv[])
     // if users have explicitly requested starting a new process
     // Support --nofork to retain argument compatibility with older
     // versions.
-    if (arguments.contains(QStringLiteral("--separate"))
-        || arguments.contains(QStringLiteral("--nofork"))) {
+    if (arguments.contains(QStringLiteral("--separate")) || arguments.contains(QStringLiteral("--nofork"))) {
         return true;
     }
 
@@ -301,15 +339,14 @@ void fillAboutData(KAboutData &aboutData)
     aboutData.setOrganizationDomain("kde.org");
 
     aboutData.addAuthor(i18nc("@info:credit", "Kurt Hindenburg"),
-                        i18nc("@info:credit", "General maintainer, bug fixes and general"
-                                              " improvements"),
+                        i18nc("@info:credit",
+                              "General maintainer, bug fixes and general"
+                              " improvements"),
                         QStringLiteral("kurt.hindenburg@gmail.com"));
     aboutData.addAuthor(i18nc("@info:credit", "Robert Knight"),
                         i18nc("@info:credit", "Previous maintainer, ported to KDE4"),
                         QStringLiteral("robertknight@gmail.com"));
-    aboutData.addAuthor(i18nc("@info:credit", "Lars Doelle"),
-                        i18nc("@info:credit", "Original author"),
-                        QStringLiteral("lars.doelle@on-line.de"));
+    aboutData.addAuthor(i18nc("@info:credit", "Lars Doelle"), i18nc("@info:credit", "Original author"), QStringLiteral("lars.doelle@on-line.de"));
     aboutData.addCredit(i18nc("@info:credit", "Ahmad Samir"),
                         i18nc("@info:credit", "Major refactoring, bug fixes and major improvements"),
                         QStringLiteral("a.samirh78@gmail.com"));
@@ -328,78 +365,49 @@ void fillAboutData(KAboutData &aboutData)
     aboutData.addCredit(i18nc("@info:credit", "Martin T. H. Sandsmark"),
                         i18nc("@info:credit", "Bug fixes and general improvements"),
                         QStringLiteral("martin.sandsmark@kde.org"));
-    aboutData.addCredit(i18nc("@info:credit", "Nate Graham"),
-                        i18nc("@info:credit", "Bug fixes and general improvements"),
-                        QStringLiteral("nate@kde.org"));
+    aboutData.addCredit(i18nc("@info:credit", "Nate Graham"), i18nc("@info:credit", "Bug fixes and general improvements"), QStringLiteral("nate@kde.org"));
     aboutData.addCredit(i18nc("@info:credit", "Mariusz Glebocki"),
                         i18nc("@info:credit", "Bug fixes and major improvements"),
                         QStringLiteral("mglb@arccos-1.net"));
     aboutData.addCredit(i18nc("@info:credit", "Thomas Surrel"),
                         i18nc("@info:credit", "Bug fixes and general improvements"),
                         QStringLiteral("thomas.surrel@protonmail.com"));
-    aboutData.addCredit(i18nc("@info:credit", "Jekyll Wu"),
-                        i18nc("@info:credit", "Bug fixes and general improvements"),
-                        QStringLiteral("adaptee@gmail.com"));
-    aboutData.addCredit(i18nc("@info:credit", "Waldo Bastian"),
-                        i18nc("@info:credit", "Bug fixes and general improvements"),
-                        QStringLiteral("bastian@kde.org"));
-    aboutData.addCredit(i18nc("@info:credit", "Stephan Binner"),
-                        i18nc("@info:credit", "Bug fixes and general improvements"),
-                        QStringLiteral("binner@kde.org"));
-    aboutData.addCredit(i18nc("@info:credit", "Thomas Dreibholz"),
-                        i18nc("@info:credit", "General improvements"),
-                        QStringLiteral("dreibh@iem.uni-due.de"));
-    aboutData.addCredit(i18nc("@info:credit", "Chris Machemer"),
-                        i18nc("@info:credit", "Bug fixes"),
-                        QStringLiteral("machey@ceinetworks.com"));
-    aboutData.addCredit(i18nc("@info:credit", "Francesco Cecconi"),
-                        i18nc("@info:credit", "Bug fixes"),
-                        QStringLiteral("francesco.cecconi@gmail.com"));
-    aboutData.addCredit(i18nc("@info:credit", "Stephan Kulow"),
-                        i18nc("@info:credit", "Solaris support and history"),
-                        QStringLiteral("coolo@kde.org"));
+    aboutData.addCredit(i18nc("@info:credit", "Jekyll Wu"), i18nc("@info:credit", "Bug fixes and general improvements"), QStringLiteral("adaptee@gmail.com"));
+    aboutData.addCredit(i18nc("@info:credit", "Waldo Bastian"), i18nc("@info:credit", "Bug fixes and general improvements"), QStringLiteral("bastian@kde.org"));
+    aboutData.addCredit(i18nc("@info:credit", "Stephan Binner"), i18nc("@info:credit", "Bug fixes and general improvements"), QStringLiteral("binner@kde.org"));
+    aboutData.addCredit(i18nc("@info:credit", "Thomas Dreibholz"), i18nc("@info:credit", "General improvements"), QStringLiteral("dreibh@iem.uni-due.de"));
+    aboutData.addCredit(i18nc("@info:credit", "Chris Machemer"), i18nc("@info:credit", "Bug fixes"), QStringLiteral("machey@ceinetworks.com"));
+    aboutData.addCredit(i18nc("@info:credit", "Francesco Cecconi"), i18nc("@info:credit", "Bug fixes"), QStringLiteral("francesco.cecconi@gmail.com"));
+    aboutData.addCredit(i18nc("@info:credit", "Stephan Kulow"), i18nc("@info:credit", "Solaris support and history"), QStringLiteral("coolo@kde.org"));
     aboutData.addCredit(i18nc("@info:credit", "Alexander Neundorf"),
                         i18nc("@info:credit", "Bug fixes and improved startup performance"),
                         QStringLiteral("neundorf@kde.org"));
-    aboutData.addCredit(i18nc("@info:credit", "Peter Silva"),
-                        i18nc("@info:credit", "Marking improvements"),
-                        QStringLiteral("Peter.A.Silva@gmail.com"));
+    aboutData.addCredit(i18nc("@info:credit", "Peter Silva"), i18nc("@info:credit", "Marking improvements"), QStringLiteral("Peter.A.Silva@gmail.com"));
     aboutData.addCredit(i18nc("@info:credit", "Lotzi Boloni"),
-                        i18nc("@info:credit", "Embedded Konsole\n"
-                                              "Toolbar and session names"),
+                        i18nc("@info:credit",
+                              "Embedded Konsole\n"
+                              "Toolbar and session names"),
                         QStringLiteral("boloni@cs.purdue.edu"));
     aboutData.addCredit(i18nc("@info:credit", "David Faure"),
-                        i18nc("@info:credit", "Embedded Konsole\n"
-                                              "General improvements"),
+                        i18nc("@info:credit",
+                              "Embedded Konsole\n"
+                              "General improvements"),
                         QStringLiteral("faure@kde.org"));
-    aboutData.addCredit(i18nc("@info:credit", "Antonio Larrosa"),
-                        i18nc("@info:credit", "Visual effects"),
-                        QStringLiteral("larrosa@kde.org"));
+    aboutData.addCredit(i18nc("@info:credit", "Antonio Larrosa"), i18nc("@info:credit", "Visual effects"), QStringLiteral("larrosa@kde.org"));
     aboutData.addCredit(i18nc("@info:credit", "Matthias Ettrich"),
-                        i18nc("@info:credit", "Code from the kvt project\n"
-                                              "General improvements"),
+                        i18nc("@info:credit",
+                              "Code from the kvt project\n"
+                              "General improvements"),
                         QStringLiteral("ettrich@kde.org"));
     aboutData.addCredit(i18nc("@info:credit", "Warwick Allison"),
                         i18nc("@info:credit", "Schema and text selection improvements"),
                         QStringLiteral("warwick@troll.no"));
-    aboutData.addCredit(i18nc("@info:credit", "Dan Pilone"),
-                        i18nc("@info:credit", "SGI port"),
-                        QStringLiteral("pilone@slac.com"));
-    aboutData.addCredit(i18nc("@info:credit", "Kevin Street"),
-                        i18nc("@info:credit", "FreeBSD port"),
-                        QStringLiteral("street@iname.com"));
-    aboutData.addCredit(i18nc("@info:credit", "Sven Fischer"),
-                        i18nc("@info:credit", "Bug fixes"),
-                        QStringLiteral("herpes@kawo2.renditionwth-aachen.de"));
-    aboutData.addCredit(i18nc("@info:credit", "Dale M. Flaven"),
-                        i18nc("@info:credit", "Bug fixes"),
-                        QStringLiteral("dflaven@netport.com"));
-    aboutData.addCredit(i18nc("@info:credit", "Martin Jones"),
-                        i18nc("@info:credit", "Bug fixes"),
-                        QStringLiteral("mjones@powerup.com.au"));
-    aboutData.addCredit(i18nc("@info:credit", "Lars Knoll"),
-                        i18nc("@info:credit", "Bug fixes"),
-                        QStringLiteral("knoll@mpi-hd.mpg.de"));
+    aboutData.addCredit(i18nc("@info:credit", "Dan Pilone"), i18nc("@info:credit", "SGI port"), QStringLiteral("pilone@slac.com"));
+    aboutData.addCredit(i18nc("@info:credit", "Kevin Street"), i18nc("@info:credit", "FreeBSD port"), QStringLiteral("street@iname.com"));
+    aboutData.addCredit(i18nc("@info:credit", "Sven Fischer"), i18nc("@info:credit", "Bug fixes"), QStringLiteral("herpes@kawo2.renditionwth-aachen.de"));
+    aboutData.addCredit(i18nc("@info:credit", "Dale M. Flaven"), i18nc("@info:credit", "Bug fixes"), QStringLiteral("dflaven@netport.com"));
+    aboutData.addCredit(i18nc("@info:credit", "Martin Jones"), i18nc("@info:credit", "Bug fixes"), QStringLiteral("mjones@powerup.com.au"));
+    aboutData.addCredit(i18nc("@info:credit", "Lars Knoll"), i18nc("@info:credit", "Bug fixes"), QStringLiteral("knoll@mpi-hd.mpg.de"));
     aboutData.addCredit(i18nc("@info:credit", "Thanks to many others.\n"));
 }
 
@@ -415,8 +423,8 @@ void restoreSession(Application &app)
 
         // TODO: HACK without the code below the sessions would be `uninitialized`
         // and the tabs wouldn't display the correct information.
-        auto tabbedContainer = qobject_cast<Konsole::TabbedViewContainer*>(mainWindow->centralWidget());
-        for(int i = 0; i < tabbedContainer->count(); i++) {
+        auto tabbedContainer = qobject_cast<Konsole::TabbedViewContainer *>(mainWindow->centralWidget());
+        for (int i = 0; i < tabbedContainer->count(); i++) {
             tabbedContainer->setCurrentIndex(i);
         }
     }

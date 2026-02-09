@@ -10,7 +10,7 @@
 // Qt
 
 // KDE
-#include <qtest.h>
+#include <QTest>
 
 using namespace Konsole;
 
@@ -47,7 +47,7 @@ const QColor CharacterColorTest::DefaultColorTable[TABLE_COLORS] = {
     QColor(0x00, 0x00, 0x65),
     QColor(0x65, 0x00, 0x65),
     QColor(0x00, 0x65, 0x65),
-    QColor(0x65, 0x65, 0x65)
+    QColor(0x65, 0x65, 0x65),
 };
 
 void CharacterColorTest::init()
@@ -62,7 +62,7 @@ void CharacterColorTest::testColorEntry()
 {
     QColor black = QColor(0x00, 0x00, 0x00);
     QColor white = QColor(0xFF, 0xFF, 0xFF);
-    QColor red   = QColor(0xB2, 0x18, 0x18);
+    QColor red = QColor(0xB2, 0x18, 0x18);
     QColor green = QColor(0x18, 0xB2, 0x18);
 
     // Test operator== operator!=
@@ -174,8 +174,8 @@ void CharacterColorTest::testColor256_data()
         const QString name = QStringLiteral("color256 color %1").arg(i);
         const auto u = i - 16;
         const auto color = QColor(((u / 36) % 6) != 0 ? (40 * ((u / 36) % 6) + 55) : 0,
-                      ((u / 6) % 6) != 0 ? (40 * ((u / 6) % 6) + 55) : 0,
-                      ((u / 1) % 6) != 0 ? (40 * ((u / 1) % 6) + 55) : 0);
+                                  ((u / 6) % 6) != 0 ? (40 * ((u / 6) % 6) + 55) : 0,
+                                  ((u / 1) % 6) != 0 ? (40 * ((u / 1) % 6) + 55) : 0);
         QTest::newRow(qPrintable(name)) << i << color;
     }
     for (int i = 232; i < 256; ++i) {
@@ -195,3 +195,5 @@ void CharacterColorTest::testColor256()
 }
 
 QTEST_GUILESS_MAIN(CharacterColorTest)
+
+#include "moc_CharacterColorTest.cpp"

@@ -17,11 +17,11 @@
 
 // Konsole
 #include "../characters/Character.h"
-#include "konsoleprivate_export.h"
-#include "ScreenWindow.h"
-#include "colorscheme/ColorScheme.h"
 #include "Enumeration.h"
+#include "ScreenWindow.h"
 #include "ScrollState.h"
+#include "colorscheme/ColorScheme.h"
+#include "konsoleprivate_export.h"
 #include "widgets/TerminalHeaderBar.h"
 
 #include "TerminalBell.h"
@@ -34,12 +34,19 @@ class QTimer;
 class QEvent;
 class QVBoxLayout;
 class QKeyEvent;
+class QScroller;
 class QShowEvent;
 class QHideEvent;
 class QTimerEvent;
+class QScrollEvent;
+class QScrollPrepareEvent;
 class KMessageWidget;
+class QMimeData;
 
-namespace Konsole {
+struct UBiDi;
+
+namespace Konsole
+{
 class TerminalPainter;
 class TerminalScrollBar;
 class TerminalColor;
@@ -53,6 +60,18 @@ class SessionController;
 class IncrementalSearchBar;
 class HotSpot;
 class Profile;
+
+/**
+ * This function adjusts a rect by adding a 1px border around it. The idea is to
+ * compensate in case of approximation issues on highdpi displays with fractional
+ * scaling applied.
+ * As Qt6 may not be affected by this issue, the adjustment is not added in that
+ * case. Hopefully the compiler ignores this function in that case.
+ */
+inline QRect highdpi_adjust_rect(const QRect &rect)
+{
+    return rect;
+}
 
 /**
  * A widget which displays output from a terminal emulation and sends input keypresses and mouse activity
@@ -72,21 +91,10 @@ public:
     explicit TerminalDisplay(QWidget *parent = nullptr);
     ~TerminalDisplay() override;
 
-    void showDragTarget(const QPoint& cursorPos);
+    void showDragTarget(const QPoint &cursorPos);
     void hideDragTarget();
 
-    void applyProfile(const QExplicitlySharedDataPointer<Profile>& profile);
-
-    /**
-     * Sets the seed used to generate random colors for the display
-     * (in color schemes that support them).
-     */
-    void setRandomSeed(uint randomSeed);
-    /**
-     * Returns the seed used to generate random colors for the display
-     * (in color schemes that support them).
-     */
-    uint randomSeed() const;
+    void applyProfile(const QExplicitlySharedDataPointer<Profile> &profile);
 
     /** Sets the opacity of the terminal display. */
     void setOpacity(qreal opacity);
@@ -155,12 +163,14 @@ public:
      * Sets the Cursor Style (DECSCUSR) via escape sequences
      * @p shape cursor shape
      * @p isBlinking if true, the cursor will be set to blink
-    */
-    void setCursorStyle(Enum::CursorShapeEnum shape, bool isBlinking);
+     * @p customColor custom cursor color
+     */
+    void setCursorStyle(Enum::CursorShapeEnum shape, bool isBlinking, const QColor &customColor);
+
     /**
      * Resets the cursor style to the current profile cursor shape and
      * blinking settings
-    */
+     */
     void resetCursorStyle();
 
     /**
@@ -169,7 +179,7 @@ public:
      * This will depend upon the height of the widget and the current font.
      * See fontHeight()
      */
-    int  lines() const
+    int lines() const
     {
         return _lines;
     }
@@ -181,7 +191,7 @@ public:
      * This will depend upon the width of the widget and the current font.
      * See fontWidth()
      */
-    int  columns() const
+    int columns() const
     {
         return _columns;
     }
@@ -189,6 +199,11 @@ public:
     int usedColumns() const
     {
         return _usedColumns;
+    }
+
+    int id() const
+    {
+        return _id;
     }
 
     void setSize(int columns, int lines);
@@ -217,8 +232,14 @@ public:
 
     void resetCursor();
 
-    QRect contentRect() const { return _contentRect; }
-    bool openLinksByDirectClick() const { return _openLinksByDirectClick; }
+    QRect contentRect() const
+    {
+        return _contentRect;
+    }
+    bool openLinksByDirectClick() const
+    {
+        return _openLinksByDirectClick;
+    }
 
     /**
      * Sets the terminal screen section which is displayed in this widget.
@@ -257,6 +278,14 @@ public:
     /** See setUsesMouseTracking() */
     bool usesMouseTracking() const;
 
+    /**
+     * Set whether mouse tracking should be allowed, even if requested.
+     * This is stored separately from if mouse tracking is enabled, in case the
+     * user turns it on/off while mouse tracking is requested.
+     */
+    void setAllowMouseTracking(const bool allow);
+    bool allowsMouseTracking() const;
+
     bool hasCompositeFocus() const
     {
         return _hasCompositeFocus;
@@ -289,6 +318,14 @@ public:
         return _terminalFont.get();
     }
 
+    /**
+     * Return the current color scheme
+     */
+    const std::shared_ptr<const ColorScheme> &colorScheme() const
+    {
+        return _colorScheme;
+    }
+
     bool cursorBlinking() const
     {
         return _cursorBlinking;
@@ -307,6 +344,11 @@ public:
     bool bidiEnabled() const
     {
         return _bidiEnabled;
+    }
+
+    bool semanticUpDown() const
+    {
+        return _semanticUpDown;
     }
 
     ColorSchemeWallpaper::Ptr wallpaper() const
@@ -328,7 +370,20 @@ public:
     // returns 0 - not selecting, 1 - pending selection (button pressed but no movement yet), 2 - selecting
     int selectionState() const;
 
-public Q_SLOTS:
+    bool trimTrailingWhitespace() const
+    {
+        return _trimTrailingSpaces;
+    }
+
+    Qt::Edge droppedEdge() const
+    {
+        return _overlayEdge;
+    }
+    IncrementalSearchBar *searchBar() const;
+    Character getCursorCharacter(int column, int line);
+
+    int loc(int x, int y) const;
+
     /**
      * Scrolls current ScreenWindow
      *
@@ -337,22 +392,58 @@ public Q_SLOTS:
     void scrollScreenWindow(enum ScreenWindow::RelativeScrollMode mode, int amount);
 
     /**
+     * Causes the widget to display or hide a message informing the user that terminal
+     * output has been suspended (by using the flow control key combination Ctrl+S)
+     *
+     * @param suspended True if terminal output has been suspended and the warning message should
+     *                     be shown or false to indicate that terminal output has been resumed and that
+     *                     the warning message should disappear.
+     */
+    void outputSuspended(bool suspended);
+
+    // Used to show/hide the message widget
+    void updateReadOnlyState(bool readonly);
+
+    void setSelectMode(bool readonly);
+
+    bool getReadOnly() const
+    {
+        return _readOnly || _selectMode;
+    }
+
+    // Get mapping between visual and logical positions in line
+    // returns the index of the last non space character.
+    int bidiMap(Character *screenline,
+                QString &line,
+                int *log2line,
+                int *line2log,
+                uint16_t *shapemap,
+                int32_t *vis2line,
+                bool &shaped,
+                bool shape = true,
+                bool bidi = true) const;
+
+    void showNotification(QString text);
+
+    //
+    // Clear mouse selection, but not keyboard selection
+    void clearMouseSelection();
+    void removeLines(int lines);
+
+    void setVisualCursorPosition(int x);
+
+public Q_SLOTS:
+    /**
      * Causes the terminal display to fetch the latest character image from the associated
      * terminal screen ( see setScreenWindow() ) and redraw the display.
      */
     void updateImage();
 
-    void setAutoCopySelectedText(bool enabled);
-
-    void setCopyTextAsHTML(bool enabled);
-
-    void setMiddleClickPasteMode(Enum::MiddleClickPasteModeEnum mode);
-
     /** Copies the selected text to the X11 Selection. */
-    void copyToX11Selection();
+    void copyToX11Selection(bool useSavedText = false);
 
     /** Copies the selected text to the system clipboard. */
-    void copyToClipboard();
+    void copyToClipboard(Screen::DecodingOptions options = Screen::PlainText);
 
     /**
      * Pastes the content of the clipboard into the display.
@@ -369,19 +460,10 @@ public Q_SLOTS:
     void pasteFromX11Selection(bool appendEnter = false);
 
     /**
-       * Changes whether the flow control warning box should be shown when the flow control
-       * stop key (Ctrl+S) are pressed.
-       */
-    void setFlowControlWarningEnabled(bool enable);
-    /**
-     * Causes the widget to display or hide a message informing the user that terminal
-     * output has been suspended (by using the flow control key combination Ctrl+S)
-     *
-     * @param suspended True if terminal output has been suspended and the warning message should
-     *                     be shown or false to indicate that terminal output has been resumed and that
-     *                     the warning message should disappear.
+     * Changes whether the flow control warning box should be shown when the flow control
+     * stop key (Ctrl+S) are pressed.
      */
-    void outputSuspended(bool suspended);
+    void setFlowControlWarningEnabled(bool enable);
 
     /**
      * Sets whether the program currently running in the terminal is interested
@@ -408,41 +490,14 @@ public Q_SLOTS:
      */
     void bell(const QString &message);
 
-    /**
-     * Sets the display's contents margins.
-     */
-    void setMargin(int margin);
-
-    /**
-     * Sets whether the contents are centered between the margins.
-     */
-    void setCenterContents(bool enable);
-
-    /**
-     * Return the current color scheme
-     */
-    ColorScheme const *colorScheme() const
-    {
-        return _colorScheme;
-    }
-
-    Qt::Edge droppedEdge() const {
-        return _overlayEdge;
-    }
-
-    // Used to show/hide the message widget
-    void updateReadOnlyState(bool readonly);
-    IncrementalSearchBar *searchBar() const;
-
     // Used for requestPrint
     void printScreen();
-    Character getCursorCharacter(int column, int line);
 
-    int loc(int x, int y) const;
+    void notificationClicked(const QString &xdgActivationToken);
 
 Q_SIGNALS:
     void requestToggleExpansion();
-    void requestMoveToNewTab(TerminalDisplay* display);
+    void requestMoveToNewTab(TerminalDisplay *display);
 
     /**
      * Emitted when the user presses a key whilst the terminal widget has focus.
@@ -451,7 +506,8 @@ Q_SIGNALS:
 
     /**
      * A mouse event occurred.
-     * @param button The mouse button (0 for left button, 1 for middle button, 2 for right button, 3 for release)
+     * @param button The mouse button (0 for left button, 1 for middle button, 2 for right button, 3 for release,
+     *                                 4 for Shift, 8 for Alt, 16 for Meta, 64 for wheel up, 65 for wheel down)
      * @param column The character column where the event occurred
      * @param line The character row where the event occurred
      * @param eventType The type of event.  0 for a mouse press / release or 1 for mouse motion
@@ -478,23 +534,12 @@ Q_SIGNALS:
      */
     void overrideShortcutCheck(QKeyEvent *keyEvent, bool &override);
 
+    void activationRequest(const QString &xdgActivationToken);
     void sendStringToEmu(const QByteArray &local8BitString);
 
     void compositeFocusChanged(bool focused);
 
     void peekPrimaryRequested(bool doPeek);
-
-    void drawContents(Character *image, QPainter &paint, const QRect &rect, bool printerFriendly, int imageSize, bool bidiEnabled,
-        QVector<LineProperty> lineProperties);
-    void drawCurrentResultRect(QPainter &painter, QRect searchResultRect);
-    
-    void highlightScrolledLines(QPainter& painter, bool isTimerActive, QRect rect);
-    QRegion highlightScrolledLinesRegion(bool nothingChanged, TerminalScrollBar *scrollBar);
-    
-    void drawBackground(QPainter &painter, const QRect &rect, const QColor &backgroundColor, bool useOpacitySetting);
-    void drawCharacters(QPainter &painter, const QRect &rect, const QString &text,
-                            const Character *style, const QColor &characterColor, const LineProperty lineProperty);
-    void drawInputMethodPreeditString(QPainter &painter, const QRect &rect, TerminalDisplay::InputMethodData &inputMethodData, Character *image);
 
 protected:
     // events
@@ -515,6 +560,8 @@ protected:
     void mouseMoveEvent(QMouseEvent *ev) override;
     void wheelEvent(QWheelEvent *ev) override;
     bool focusNextPrevChild(bool next) override;
+    void scrollPrepareEvent(QScrollPrepareEvent *);
+    void scrollEvent(QScrollEvent *);
 
     void extendSelection(const QPoint &position);
 
@@ -523,7 +570,9 @@ protected:
     void dropEvent(QDropEvent *event) override;
     void doDrag();
     enum DragState {
-        diNone, diPending, diDragging
+        diNone,
+        diPending,
+        diDragging,
     };
 
     struct DragInfo {
@@ -538,12 +587,12 @@ protected:
     //     - A space (returns ' ')
     //     - Part of a word (returns 'a')
     //     - Other characters (returns the input character)
-    QChar charClass(const Character &ch) const;
+    uint charClass(const Character &ch) const;
 
     void clearImage();
 
     void mouseTripleClickEvent(QMouseEvent *ev);
-    void selectLine(QPoint pos, bool entireLine);
+    void selectLine(QPoint pos, bool entireLine, bool fromTripleClick = false);
 
     // reimplemented
     void inputMethodEvent(QInputMethodEvent *event) override;
@@ -557,8 +606,6 @@ protected Q_SLOTS:
 private Q_SLOTS:
 
     void viewScrolledByUser();
-
-    void dismissOutputSuspendedMessage();
 
 private:
     Q_DISABLE_COPY(TerminalDisplay)
@@ -592,11 +639,35 @@ private:
     QPoint findWordStart(const QPoint &pnt);
     QPoint findWordEnd(const QPoint &pnt);
 
+    /**
+     * @param pnt A point, relative to this.
+     * @return true if the given point is in the area with the main terminal content and not in some other widget.
+     */
+    bool isInTerminalRegion(const QPoint &pnt) const;
+
     // Uses the current settings for trimming whitespace and preserving linebreaks to create a proper flag value for Screen
     Screen::DecodingOptions currentDecodingOptions();
 
     // Boilerplate setup for MessageWidget
-    KMessageWidget* createMessageWidget(const QString &text);
+    KMessageWidget *createMessageWidget(const QString &text);
+
+    // Some setters used by applyProfile
+    void setAutoCopySelectedText(bool enabled);
+    void setCopyTextAsHTML(bool enabled);
+    void setMiddleClickPasteMode(Enum::MiddleClickPasteModeEnum mode);
+
+    /**
+     * Sets the display's contents margins.
+     */
+    void setMargin(int margin);
+
+    /**
+     * Sets whether the contents are centered between the margins.
+     */
+    void setCenterContents(bool enable);
+
+    // Clear _screenWindow selection and also pending double click selection
+    void clearSelection();
 
     // the window onto the terminal screen which this display
     // is currently showing.
@@ -604,141 +675,166 @@ private:
 
     bool _bellMasked;
 
-    QVBoxLayout *_verticalLayout;
+    QVBoxLayout *_verticalLayout = nullptr;
 
-    int _lines;      // the number of lines that can be displayed in the widget
-    int _columns;    // the number of columns that can be displayed in the widget
+    int _lines = 1; // the number of lines that can be displayed in the widget
+    int _columns = 1; // the number of columns that can be displayed in the widget
+
+    int _linesAtLastOsd = 1;
+    int _columnsAtLastOsd = 1;
 
     // Character line and character column as per a previous call to
     // getCharacterPosition() in mouseMoveEvent().
-    int _prevCharacterLine;
-    int _prevCharacterColumn;
+    int _prevCharacterLine = -1;
+    int _prevCharacterColumn = -1;
 
-    int _usedLines;  // the number of lines that are actually being used, this will be less
+    int _usedLines = 1; // the number of lines that are actually being used, this will be less
     // than 'lines' if the character image provided with setImage() is smaller
     // than the maximum image size which can be displayed
 
-    int _usedColumns; // the number of columns that are actually being used, this will be less
+    int _usedColumns = 1; // the number of columns that are actually being used, this will be less
     // than 'columns' if the character image provided with setImage() is smaller
     // than the maximum image size which can be displayed
 
     QRect _contentRect;
-    Character *_image; // [lines][columns]
+    Character *_image = nullptr; // [lines][columns]
     // only the area [usedLines][usedColumns] in the image contains valid data
 
-    int _imageSize;
+    int _imageSize = 0;
     QVector<LineProperty> _lineProperties;
 
     QColor _colorTable[TABLE_COLORS];
 
-    uint _randomSeed;
+    bool _resizing = false;
+    bool _showTerminalSizeHint = true;
+    bool _bidiEnabled = false;
+    bool _bidiLineLTR = true;
+    bool _bidiTableDirOverride = true;
+    bool _usesMouseTracking = false;
+    bool _allowMouseTracking = true;
+    bool _bracketedPasteMode = false;
 
-    bool _resizing;
-    bool _showTerminalSizeHint;
-    bool _bidiEnabled;
-    bool _usesMouseTracking;
-    bool _bracketedPasteMode;
+    QPoint _iPntSel; // initial selection point
+    QPoint _pntSel; // current selection point
+    QPoint _tripleSelBegin; // help avoid flicker
+    int _actSel = 0; // selection state
+    bool _wordSelectionMode = false;
+    bool _lineSelectionMode = false;
+    bool _preserveLineBreaks = true;
+    bool _columnSelectionMode = false;
 
-    QPoint _iPntSel;  // initial selection point
-    QPoint _pntSel;  // current selection point
-    QPoint _tripleSelBegin;  // help avoid flicker
-    int _actSel;     // selection state
-    bool _wordSelectionMode;
-    bool _lineSelectionMode;
-    bool _preserveLineBreaks;
-    bool _columnSelectionMode;
-
-    bool _autoCopySelectedText;
-    bool _copyTextAsHTML;
-    Enum::MiddleClickPasteModeEnum _middleClickPasteMode;
+    bool _autoCopySelectedText = false;
+    bool _copyTextAsHTML = true;
+    Enum::MiddleClickPasteModeEnum _middleClickPasteMode = Enum::PasteFromX11Selection;
 
     QString _wordCharacters;
-    TerminalBell _bell;
+    TerminalBell _bell{Enum::NotifyBell};
 
-    bool _allowBlinkingText;  // allow text to blink
-    bool _allowBlinkingCursor;  // allow cursor to blink
-    bool _textBlinking;   // text is blinking, hide it when drawing
-    bool _cursorBlinking;     // cursor is blinking, hide it when drawing
-    bool _hasTextBlinker; // has characters to blink
-    QTimer *_blinkTextTimer;
-    QTimer *_blinkCursorTimer;
+    bool _allowBlinkingText = true; // allow text to blink
+    bool _allowBlinkingCursor = false; // allow cursor to blink
+    bool _textBlinking = false; // text is blinking, hide it when drawing
+    bool _cursorBlinking = false; // cursor is blinking, hide it when drawing
+    bool _hasTextBlinker = false; // has characters to blink
+    QTimer *_blinkTextTimer = nullptr;
+    QTimer *_blinkCursorTimer = nullptr;
 
-    bool _openLinksByDirectClick;     // Open URL and hosts by single mouse click
+    bool _openLinksByDirectClick = false; // Open URL and hosts by single mouse click
 
-    bool _ctrlRequiredForDrag; // require Ctrl key for drag selected text
-    bool _dropUrlsAsText; // always paste URLs as text without showing copy/move menu
+    bool _ctrlRequiredForDrag = true; // require Ctrl key for drag selected text
+    bool _dropUrlsAsText = false; // always paste URLs as text without showing copy/move menu
 
-    Enum::TripleClickModeEnum _tripleClickMode;
-    bool _possibleTripleClick;  // is set in mouseDoubleClickEvent and deleted
-    // after QApplication::doubleClickInterval() delay
+    Enum::TripleClickModeEnum _tripleClickMode = Enum::SelectWholeLine;
+    bool _possibleTripleClick = false; // is set in mouseDoubleClickEvent and cleared
+                                       // after QApplication::doubleClickInterval() delay
+    QPoint _tripleClickPos; // The position where a potential triple click was started
+    QString _doubleClickSelectedText; // selected text whose copying may be cancelled by further events; copying
+    QString _doubleClickSelectedHtml; // is delayed to prevent a triple-click from generating > 1 entries in the
+                                      // clipboard history (a triple click is a double click at first ;)
 
-    QLabel *_resizeWidget;
-    QTimer *_resizeTimer;
+    QLabel *_resizeWidget = nullptr;
+    QTimer *_resizeTimer = nullptr;
 
-    bool _flowControlWarningEnabled;
+    bool _flowControlWarningEnabled = false;
 
-    //widgets related to the warning message that appears when the user presses Ctrl+S to suspend
-    //terminal output - informing them what has happened and how to resume output
-    KMessageWidget *_outputSuspendedMessageWidget;
+    // widgets related to the warning message that appears when the user presses Ctrl+S to suspend
+    // terminal output - informing them what has happened and how to resume output
+    KMessageWidget *_outputSuspendedMessageWidget = nullptr;
 
     QSize _size;
 
-    ColorScheme const* _colorScheme;
+    std::shared_ptr<const ColorScheme> _colorScheme;
     ColorSchemeWallpaper::Ptr _wallpaper;
 
     // list of filters currently applied to the display.  used for links and
     // search highlight
-    TerminalImageFilterChain *_filterChain;
-    bool _filterUpdateRequired;
+    TerminalImageFilterChain *_filterChain = nullptr;
+    bool _filterUpdateRequired = true;
 
-    Enum::CursorShapeEnum _cursorShape;
+    Enum::CursorShapeEnum _cursorShape = Enum::BlockCursor;
 
     InputMethodData _inputMethodData;
 
-    //the delay in milliseconds between redrawing blinking text
+    // the delay in milliseconds between redrawing blinking text
     static const int TEXT_BLINK_DELAY = 500;
 
-    //the duration of the size hint in milliseconds
+    // the duration of the size hint in milliseconds
     static const int SIZE_HINT_DURATION = 1000;
 
-    SessionController *_sessionController;
+    SessionController *_sessionController = nullptr;
 
-    bool _trimLeadingSpaces;   // trim leading spaces in selected text
-    bool _trimTrailingSpaces;   // trim trailing spaces in selected text
-    bool _mouseWheelZoom;   // enable mouse wheel zooming or not
+    bool _trimLeadingSpaces = false; // trim leading spaces in selected text
+    bool _trimTrailingSpaces = false; // trim trailing spaces in selected text
+    bool _mouseWheelZoom = false; // enable mouse wheel zooming or not
 
-    int _margin;      // the contents margin
-    bool _centerContents;   // center the contents between margins
+    int _margin = 1; // the contents margin
+    bool _centerContents = false; // center the contents between margins
 
-    KMessageWidget *_readOnlyMessageWidget; // Message shown at the top when read-only mode gets activated
+    KMessageWidget *_readOnlyMessageWidget = nullptr; // Message shown at the top when read-only mode gets activated
 
     // Needed to know whether the mode really changed between update calls
-    bool _readOnly;
+    bool _readOnly = false;
+    bool _selectMode = false;
 
-    bool _dimWhenInactive;
+    bool _dimWhenInactive = false;
     int _dimValue;
 
+    bool _borderWhenActive = false;
+    QColor _focusBorderColor;
+
     ScrollState _scrollWheelState;
-    IncrementalSearchBar *_searchBar;
-    TerminalHeaderBar *_headerBar;
+    IncrementalSearchBar *_searchBar = nullptr;
+    TerminalHeaderBar *_headerBar = nullptr;
     QRect _searchResultRect;
     friend class TerminalDisplayAccessible;
 
-    bool _drawOverlay;
+    bool _drawOverlay = false;
     Qt::Edge _overlayEdge;
 
-    bool _hasCompositeFocus;
-    bool _displayVerticalLine;
-    int _displayVerticalLineAtChar;
+    bool _hasCompositeFocus = false;
+    bool _displayVerticalLine = false;
+    int _displayVerticalLineAtChar = 80;
 
     QKeySequence _peekPrimaryShortcut;
 
-    TerminalPainter *_terminalPainter;
-    TerminalScrollBar *_scrollBar;
-    TerminalColor *_terminalColor;
+    TerminalPainter *_terminalPainter = nullptr;
+    TerminalScrollBar *_scrollBar = nullptr;
+    TerminalColor *_terminalColor = nullptr;
     std::unique_ptr<TerminalFont> _terminalFont;
 
     std::unique_ptr<KonsolePrintManager> _printManager;
+
+    bool _semanticUpDown;
+    bool _semanticInputClick;
+
+    UBiDi *ubidi = nullptr;
+    QPoint _visualCursorPosition = {0, 0};
+
+    int _selModeModifiers;
+    bool _selModeByModifiers; // Selection started by Shift+Arrow
+
+    int _id;
+
+    static int lastViewId;
 };
 
 }

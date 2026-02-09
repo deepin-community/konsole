@@ -9,18 +9,22 @@
 
 #include "IKonsolePlugin.h"
 #include "MainWindow.h"
+#include "konsoledebug.h"
 
-#include <KPluginLoader>
+#include <KLocalizedString>
+#include <KPluginFactory>
 #include <KPluginMetaData>
 
-namespace Konsole {
+#include <QAction>
 
+namespace Konsole
+{
 struct PluginManagerPrivate {
-    std::vector<IKonsolePlugin*> plugins;
+    std::vector<IKonsolePlugin *> plugins;
 };
 
 PluginManager::PluginManager()
-: d(std::make_unique<PluginManagerPrivate>())
+    : d(std::make_unique<PluginManagerPrivate>())
 {
 }
 
@@ -31,40 +35,51 @@ PluginManager::~PluginManager()
 
 void PluginManager::loadAllPlugins()
 {
-    QVector<KPluginMetaData> pluginMetaData = KPluginLoader::findPlugins(QStringLiteral("konsoleplugins"));
-    for(const auto &metaData : pluginMetaData) {
-        KPluginLoader pluginLoader(metaData.fileName());
-        KPluginFactory *factory = pluginLoader.factory();
-        if (!factory) {
+    QVector<KPluginMetaData> pluginMetaData = KPluginMetaData::findPlugins(QStringLiteral("konsoleplugins"), [](const KPluginMetaData &data) {
+        // Compare RELEASE_SERVICE_VERSION MAJOR and MINOR only: XX.YY
+        auto plugin_version = QString(data.version()).left(5);
+        auto release_version = QLatin1String(RELEASE_SERVICE_VERSION).left(5);
+        if (plugin_version == release_version) {
+            return true;
+        } else {
+            qCWarning(KonsoleDebug) << "Ignoring" << data.name() << "plugin version (" << plugin_version << ") doesn't match release version ("
+                                    << release_version << ")";
+            return false;
+        }
+    });
+    for (const auto &metaData : pluginMetaData) {
+        const KPluginFactory::Result result = KPluginFactory::instantiatePlugin<IKonsolePlugin>(metaData);
+        if (!result) {
             continue;
         }
 
-        auto *plugin = factory->create<IKonsolePlugin>();
-        if (!plugin) {
-            continue;
-        }
-
-        d->plugins.push_back(plugin);
+        d->plugins.push_back(result.plugin);
     }
 }
 
-void PluginManager::registerMainWindow(Konsole::MainWindow* window)
+void PluginManager::registerMainWindow(Konsole::MainWindow *window)
 {
-    window->unplugActionList(QStringLiteral("plugin-submenu"));
-
-    QList<QAction*> internalPluginSubmenus;
+    QList<QAction *> internalPluginSubmenus;
     for (auto *plugin : d->plugins) {
         plugin->addMainWindow(window);
         internalPluginSubmenus.append(plugin->menuBarActions(window));
         window->addPlugin(plugin);
     }
 
-    window->plugActionList(QStringLiteral("plugin-submenu"), internalPluginSubmenus);
+    if (internalPluginSubmenus.isEmpty()) {
+        auto *emptyMenuAct = new QAction(i18n("No plugins available"), this);
+        emptyMenuAct->setEnabled(false);
+        internalPluginSubmenus.append(emptyMenuAct);
+    }
+
+    window->setPluginsActions(internalPluginSubmenus);
 }
 
-std::vector<IKonsolePlugin*> PluginManager::plugins() const
+std::vector<IKonsolePlugin *> PluginManager::plugins() const
 {
     return d->plugins;
 }
 
 }
+
+#include "moc_PluginManager.cpp"

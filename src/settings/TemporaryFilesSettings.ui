@@ -14,24 +14,12 @@
    <property name="spacing">
     <number>0</number>
    </property>
-   <property name="leftMargin">
-    <number>0</number>
-   </property>
-   <property name="topMargin">
-    <number>0</number>
-   </property>
-   <property name="rightMargin">
-    <number>0</number>
-   </property>
-   <property name="bottomMargin">
-    <number>0</number>
-   </property>
    <item>
     <layout class="QGridLayout" name="gridLayout_2" columnstretch="0,0,1">
      <property name="spacing">
       <number>6</number>
      </property>
-     <item row="0" column="0" alignment="Qt::AlignRight">
+     <item row="0" column="0" alignment="Qt::AlignmentFlag::AlignRight">
       <widget class="QLabel" name="label_4">
        <property name="text">
         <string>Scrollback file location:</string>
@@ -49,9 +37,6 @@
          <verstretch>0</verstretch>
         </sizepolicy>
        </property>
-       <property name="filter" stdset="0">
-        <string>text/css</string>
-       </property>
       </widget>
      </item>
      <item row="1" column="1" colspan="2">
@@ -63,7 +48,7 @@
         </sizepolicy>
        </property>
        <property name="text">
-        <string notr="true" comment="Actual value set in code">User cache directory (...)</string>
+        <string notr="true" comment="Actual value set in code">&amp;User cache directory (...)</string>
        </property>
       </widget>
      </item>
@@ -83,10 +68,10 @@
      <item row="3" column="1">
       <spacer name="horizontalSpacer">
        <property name="orientation">
-        <enum>Qt::Horizontal</enum>
+        <enum>Qt::Orientation::Horizontal</enum>
        </property>
        <property name="sizeType">
-        <enum>QSizePolicy::Fixed</enum>
+        <enum>QSizePolicy::Policy::Fixed</enum>
        </property>
        <property name="sizeHint" stdset="0">
         <size>
@@ -105,7 +90,7 @@
         </sizepolicy>
        </property>
        <property name="text">
-        <string notr="true" comment="Actual value set in code">System temporary directory (...)</string>
+        <string notr="true" comment="Actual value set in code">System &amp;temporary directory (...)</string>
        </property>
        <property name="checked">
         <bool>true</bool>
@@ -117,10 +102,10 @@
    <item>
     <spacer>
      <property name="orientation">
-      <enum>Qt::Vertical</enum>
+      <enum>Qt::Orientation::Vertical</enum>
      </property>
      <property name="sizeType">
-      <enum>QSizePolicy::Expanding</enum>
+      <enum>QSizePolicy::Policy::Expanding</enum>
      </property>
      <property name="sizeHint" stdset="0">
       <size>
@@ -135,7 +120,7 @@
  <customwidgets>
   <customwidget>
    <class>KUrlRequester</class>
-   <extends>QFrame</extends>
+   <extends>QWidget</extends>
    <header>kurlrequester.h</header>
    <container>1</container>
   </customwidget>

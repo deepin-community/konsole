@@ -8,21 +8,21 @@
 
 // Own
 #include "BookmarkMenu.h"
-#include "Shortcut_p.h"
 
 // KDE
 #include <KActionCollection>
-#include <KBookmarkManager>
 #include <KBookmark>
+#include <KBookmarkManager>
+#include <KBookmarkOwner>
 
 // Qt
 #include <QAction>
 #include <QMenu>
 
-#include <algorithm>    // std::any_of
+#include <algorithm> // std::any_of
 
-BookmarkMenu::BookmarkMenu (KBookmarkManager *mgr, KBookmarkOwner *owner, QMenu *parentMenu, KActionCollection *collection) :
-    KBookmarkMenu (mgr, owner, parentMenu)
+BookmarkMenu::BookmarkMenu(KBookmarkManager *mgr, KBookmarkOwner *owner, QMenu *parentMenu, KActionCollection *collection)
+    : KBookmarkMenu(mgr, owner, parentMenu)
 {
     QAction *bookmarkAction;
     collection->addActions(parentMenu->actions());
@@ -35,12 +35,14 @@ BookmarkMenu::BookmarkMenu (KBookmarkManager *mgr, KBookmarkOwner *owner, QMenu 
     disconnect(bookmarkAction, nullptr, this, nullptr);
     connect(bookmarkAction, &QAction::triggered, this, &BookmarkMenu::maybeAddBookmark);
 
+#ifndef Q_OS_MACOS // not needed on this platform, Cmd+B (shortcut) is different to Ctrl+B (^B in terminal)
     // replace Ctrl+B shortcut for bookmarks only if user hasn't already
     // changed the shortcut; however, if the user changed it to Ctrl+B
     // this will still get changed to Ctrl+Shift+B
-    if (bookmarkAction->shortcut() == QKeySequence(Konsole::ACCEL | Qt::Key_B)) {
-        collection->setDefaultShortcut(bookmarkAction, Konsole::ACCEL | Qt::SHIFT | Qt::Key_B);
+    if (bookmarkAction->shortcut() == QKeySequence(Qt::CTRL | Qt::Key_B)) {
+        collection->setDefaultShortcut(bookmarkAction, Qt::CTRL | Qt::SHIFT | Qt::Key_B);
     }
+#endif
 }
 
 void BookmarkMenu::maybeAddBookmark()
@@ -51,10 +53,13 @@ void BookmarkMenu::maybeAddBookmark()
     const KBookmarkGroup rootGroup = manager()->root();
     const QUrl currUrl = owner()->currentUrl();
     const auto urlList = rootGroup.groupUrlList();
-    if (std::any_of(urlList.constBegin(), urlList.constEnd(),
-                   [currUrl] (const QUrl &url) { return url == currUrl; })) {
+    if (std::any_of(urlList.constBegin(), urlList.constEnd(), [currUrl](const QUrl &url) {
+            return url == currUrl;
+        })) {
         return;
     }
 
     slotAddBookmark();
 }
+
+#include "moc_BookmarkMenu.cpp"

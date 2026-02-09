@@ -9,30 +9,28 @@
 #include "TerminalCharacterDecoderTest.h"
 
 // Konsole
-#include "../decoders/PlainTextDecoder.h"
 #include "../decoders/HTMLDecoder.h"
+#include "../decoders/PlainTextDecoder.h"
+#include "colorscheme/ColorScheme.h"
 
 // Qt
 #include <QTextStream>
 
 // KDE
-#include <qtest.h>
+#include <QTest>
 
 using namespace Konsole;
 
-Character* TerminalCharacterDecoderTest::convertToCharacter(const QString &text, QVector<RenditionFlags> renditions)
+void TerminalCharacterDecoderTest::convertToCharacter(Character *charResult, const QString &text, QVector<RenditionFlags> renditions)
 {
-    auto charResult = new Character[text.size()];
-
     // Force renditions size to match that of text; default will be DEFAULT_RENDITION.
     if (renditions.size() < text.size()) {
         renditions.resize(text.size());
     }
     for (int i = 0; i < text.size(); ++i) {
         charResult[i] = Character(text.at(i).unicode());
-        charResult[i].rendition = renditions.at(i);
+        charResult[i].rendition.all = renditions.at(i);
     }
-    return charResult;
 }
 
 void TerminalCharacterDecoderTest::testPlainTextDecoder_data()
@@ -48,10 +46,10 @@ void TerminalCharacterDecoderTest::testPlainTextDecoder_data()
      */
     QTest::newRow("simple text with default rendition") << "hello" << QVector<RenditionFlags>(6).fill(DEFAULT_RENDITION) << "hello";
     QTest::newRow("simple text with bold rendition") << "hello" << QVector<RenditionFlags>(6).fill(RE_BOLD) << "hello";
-    QTest::newRow("simple text with underline and italic rendition") << "hello" << QVector<RenditionFlags>(6).fill(RE_UNDERLINE|RE_ITALIC) << "hello";
+    QTest::newRow("simple text with underline and italic rendition") << "hello" << QVector<RenditionFlags>(6).fill(RE_UNDERLINE_BIT | RE_ITALIC) << "hello";
 
     QTest::newRow("simple text with default rendition (shorten)") << "hello" << QVector<RenditionFlags>(4).fill(DEFAULT_RENDITION) << "hello";
-    QTest::newRow("simple text with underline rendition (shorten)") << "hello" << QVector<RenditionFlags>(4).fill(RE_UNDERLINE) << "hello";
+    QTest::newRow("simple text with underline rendition (shorten)") << "hello" << QVector<RenditionFlags>(4).fill(RE_UNDERLINE_BIT) << "hello";
 }
 
 void TerminalCharacterDecoderTest::testPlainTextDecoder()
@@ -61,15 +59,16 @@ void TerminalCharacterDecoderTest::testPlainTextDecoder()
     QFETCH(QString, result);
 
     TerminalCharacterDecoder *decoder = new PlainTextDecoder();
-    auto testCharacters = convertToCharacter(text, renditions);
+    auto testCharacters = new Character[text.size()];
+    convertToCharacter(testCharacters, text, renditions);
     QString outputString;
     QTextStream outputStream(&outputString);
     decoder->begin(&outputStream);
-    decoder->decodeLine(testCharacters, text.size(), /* ignored */ LINE_DEFAULT);
+    decoder->decodeLine(testCharacters, text.size(), /* ignored */ LineProperty());
     decoder->end();
-    QCOMPARE(outputString, result);
     delete[] testCharacters;
     delete decoder;
+    QCOMPARE(outputString, result);
 }
 
 void TerminalCharacterDecoderTest::testHTMLDecoder_data()
@@ -81,12 +80,20 @@ void TerminalCharacterDecoderTest::testHTMLDecoder_data()
     /* Notes:
      * TODO: need to add foregroundColor, backgroundColor, and isRealCharacter
      */
-    QTest::newRow("simple text with default rendition") << "hello" << QVector<RenditionFlags>(6).fill(DEFAULT_RENDITION) <<  R"(<span style="font-family:monospace"><span style="color:#000000;background-color:#ffffff;">hello</span><br></span>)";
-    QTest::newRow("simple text with bold rendition") << "hello" << QVector<RenditionFlags>(6).fill(RE_BOLD) <<  R"(<span style="font-family:monospace"><span style="font-weight:bold;color:#000000;background-color:#ffffff;">hello</span><br></span>)";
+    QTest::newRow("simple text with default rendition")
+        << "hello" << QVector<RenditionFlags>(6).fill(DEFAULT_RENDITION)
+        << R"(<span style="font-family:monospace"><span style="color:#000000;background-color:#ffffff;">hello</span><br></span>)";
+    QTest::newRow("simple text with bold rendition")
+        << "hello" << QVector<RenditionFlags>(6).fill(RE_BOLD)
+        << R"(<span style="font-family:monospace"><span style="font-weight:bold;color:#000000;background-color:#ffffff;">hello</span><br></span>)";
     // The below is wrong; only the first rendition is used (eg ignores the |)
-    QTest::newRow("simple text with underline and italic rendition") << "hello" << QVector<RenditionFlags>(6).fill(RE_UNDERLINE|RE_ITALIC) <<  R"(<span style="font-family:monospace"><span style="font-decoration:underline;color:#000000;background-color:#ffffff;">hello</span><br></span>)";
+    QTest::newRow("simple text with underline and italic rendition")
+        << "hello" << QVector<RenditionFlags>(6).fill(RE_UNDERLINE_BIT | RE_ITALIC)
+        << R"(<span style="font-family:monospace"><span style="text-decoration:underline;color:#000000;background-color:#ffffff;">hello</span><br></span>)";
 
-    QTest::newRow("text with &") << "hello &there" << QVector<RenditionFlags>(6).fill(DEFAULT_RENDITION) <<  R"(<span style="font-family:monospace"><span style="color:#000000;background-color:#ffffff;">hello &amp;there</span><br></span>)";
+    QTest::newRow("text with &")
+        << "hello &there" << QVector<RenditionFlags>(6).fill(DEFAULT_RENDITION)
+        << R"(<span style="font-family:monospace"><span style="color:#000000;background-color:#ffffff;">hello &amp;there</span><br></span>)";
 }
 
 void TerminalCharacterDecoderTest::testHTMLDecoder()
@@ -95,16 +102,27 @@ void TerminalCharacterDecoderTest::testHTMLDecoder()
     QFETCH(QVector<RenditionFlags>, renditions);
     QFETCH(QString, result);
 
-    TerminalCharacterDecoder *decoder = new HTMLDecoder();
-    auto testCharacters = convertToCharacter(text, renditions);
+    TerminalCharacterDecoder *decoder = new HTMLDecoder(ColorScheme::defaultTable);
+    auto testCharacters = new Character[text.size()];
+    convertToCharacter(testCharacters, text, renditions);
     QString outputString;
     QTextStream outputStream(&outputString);
     decoder->begin(&outputStream);
-    decoder->decodeLine(testCharacters, text.size(), /* ignored */ LINE_DEFAULT);
+    decoder->decodeLine(testCharacters, text.size(), /* ignored */ LineProperty());
     decoder->end();
-    QCOMPARE(outputString, result);
     delete[] testCharacters;
     delete decoder;
+
+    // ensure we exported the encoding, bug 500515
+    QVERIFY(outputString.contains(QStringLiteral("<meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\" />")));
+
+    // strip HTML document
+    outputString.replace(QRegularExpression(QStringLiteral("^.*<body>\\n"), QRegularExpression::DotMatchesEverythingOption), QString());
+    outputString.replace(QRegularExpression(QStringLiteral("</body>.*$"), QRegularExpression::DotMatchesEverythingOption), QString());
+
+    QCOMPARE(outputString, result);
 }
 
 QTEST_GUILESS_MAIN(TerminalCharacterDecoderTest)
+
+#include "moc_TerminalCharacterDecoderTest.cpp"

@@ -8,19 +8,15 @@
 #define TERMINAL_CHARACTER_DECODER_H
 
 // Qt
-#include <QList>
 #include <QExplicitlySharedDataPointer>
 
 // Konsole characters
 #include <Character.h>
 
-// Konsole decoders
-#include "konsoledecoders_export.h"
-
 class QTextStream;
 
-namespace Konsole {
-
+namespace Konsole
+{
 /**
  * Base class for terminal character decoders
  *
@@ -30,7 +26,7 @@ namespace Konsole {
  * Derived classes may produce either plain text with no other color or appearance information, or
  * they may produce text which incorporates these additional properties.
  */
-class KONSOLEDECODERS_EXPORT TerminalCharacterDecoder
+class TerminalCharacterDecoder
 {
 public:
     virtual ~TerminalCharacterDecoder()
@@ -50,8 +46,7 @@ public:
      * @param count The number of characters
      * @param properties Additional properties which affect all characters in the line
      */
-    virtual void decodeLine(const Character * const characters, int count,
-                            LineProperty properties) = 0;
+    virtual void decodeLine(const Character *characters, int count, LineProperty properties) = 0;
 };
 
 }

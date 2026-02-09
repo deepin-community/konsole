@@ -13,13 +13,16 @@
 
 // Konsole
 #include "Enumeration.h"
+#include "konsoleprivate_export.h"
 
-namespace Ui {
+namespace Ui
+{
 class HistorySizeDialog;
 }
 
-namespace Konsole {
-class HistorySizeDialog : public QDialog
+namespace Konsole
+{
+class KONSOLEPRIVATE_EXPORT HistorySizeDialog : public QDialog
 {
     Q_OBJECT
 

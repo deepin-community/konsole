@@ -9,65 +9,68 @@
 #include "SessionController.h"
 
 #include "profile/ProfileManager.h"
-#include "konsoledebug.h"
+#include "src/SearchHistoryTask.h"
 #include "terminalDisplay/TerminalColor.h"
 #include "terminalDisplay/TerminalFonts.h"
 
 // Qt
-#include <QApplication>
 #include <QAction>
+#include <QApplication>
+
+#include <QFileDialog>
+#include <QIcon>
+#include <QKeyEvent>
 #include <QList>
 #include <QMenu>
-#include <QKeyEvent>
-#include <QFileDialog>
-#include <QPainter>
 #include <QStandardPaths>
 #include <QUrl>
-#include <QIcon>
 
 // KDE
-#include <KActionMenu>
 #include <KActionCollection>
+#include <KActionMenu>
+#include <KCodecAction>
+#include <KConfigGroup>
 #include <KLocalizedString>
 #include <KMessageBox>
-#include <KShell>
-#include <KToggleAction>
-#include <KSelectAction>
-#include <KXmlGuiWindow>
-#include <KXMLGUIFactory>
-#include <KXMLGUIBuilder>
-#include <KUriFilter>
-#include <KStringHandler>
-#include <KSharedConfig>
-#include <KConfigGroup>
-#include <KCodecAction>
 #include <KNotification>
+#include <KSelectAction>
+#include <KSharedConfig>
+#include <KShell>
+#include <KStringHandler>
+#include <KToggleAction>
+#include <KUriFilter>
+#include <KXMLGUIBuilder>
+#include <KXMLGUIFactory>
+#include <KXmlGuiWindow>
 
 #include <KIO/CommandLauncherJob>
 
-#include <KIO/JobUiDelegate>
+#include <KIO/JobUiDelegateFactory>
+#include <KIO/OpenFileManagerWindowJob>
 #include <KIO/OpenUrlJob>
 
-#include <kwidgetsaddons_version.h>
-#include <kconfigwidgets_version.h>
+#include <KFileItemListProperties>
 
 // Konsole
 #include "CopyInputDialog.h"
 #include "Emulation.h"
 #include "HistorySizeDialog.h"
 #include "RenameTabDialog.h"
+#include "SaveHistoryAutoTask.h"
 #include "SaveHistoryTask.h"
 #include "ScreenWindow.h"
 #include "SearchHistoryTask.h"
+#include "konsoledebug.h"
 
+#include "filterHotSpots/ColorFilter.h"
 #include "filterHotSpots/EscapeSequenceUrlFilter.h"
 #include "filterHotSpots/FileFilter.h"
+#include "filterHotSpots/FileFilterHotspot.h"
 #include "filterHotSpots/Filter.h"
 #include "filterHotSpots/FilterChain.h"
 #include "filterHotSpots/HotSpot.h"
 #include "filterHotSpots/RegExpFilter.h"
 #include "filterHotSpots/UrlFilter.h"
-#include "filterHotSpots/ColorFilter.h"
 
 #include "history/HistoryType.h"
 #include "history/HistoryTypeFile.h"
@@ -82,18 +85,19 @@
 #include "widgets/EditProfileDialog.h"
 #include "widgets/IncrementalSearchBar.h"
 
-#include "terminalDisplay/TerminalDisplay.h"
 #include "terminalDisplay/TerminalColor.h"
+#include "terminalDisplay/TerminalDisplay.h"
+#include "terminalDisplay/TerminalScrollBar.h"
 
 // For Unix signal names
 #include <csignal>
 
 using namespace Konsole;
 
-QSet<SessionController*> SessionController::_allControllers;
+QSet<SessionController *> SessionController::_allControllers;
 int SessionController::_lastControllerId;
 
-SessionController::SessionController(Session* sessionParam, TerminalDisplay* viewParam, QObject* parent)
+SessionController::SessionController(Session *sessionParam, TerminalDisplay *viewParam, QObject *parent)
     : ViewProperties(parent)
     , KXMLGUIClient()
     , _copyToGroup(nullptr)
@@ -116,13 +120,17 @@ SessionController::SessionController(Session* sessionParam, TerminalDisplay* vie
     , _webSearchMenu(nullptr)
     , _listenForScreenWindowUpdates(false)
     , _preventClose(false)
+    , _selectionEmpty(false)
+    , _selectionChanged(true)
     , _selectedText(QString())
     , _showMenuAction(nullptr)
     , _bookmarkValidProgramsToClear(QStringList())
     , _isSearchBarEnabled(false)
     , _searchBar(viewParam->searchBar())
     , _monitorProcessFinish(false)
+    , _monitorOnce(false)
     , _escapedUrlFilter(nullptr)
+    , _addedHamburgerMenu(false)
 {
     Q_ASSERT(sessionParam);
     Q_ASSERT(viewParam);
@@ -155,8 +163,10 @@ SessionController::SessionController(Session* sessionParam, TerminalDisplay* vie
 
     connect(view(), &TerminalDisplay::compositeFocusChanged, this, &SessionController::viewFocusChangeHandler);
 
+    Profile::Ptr currentProfile = SessionManager::instance()->sessionProfile(session());
+
     // install filter on the view to highlight URLs and files
-    updateFilterList(SessionManager::instance()->sessionProfile(session()));
+    updateFilterList(currentProfile);
 
     // listen for changes in session, we might need to change the enabled filters
     connect(ProfileManager::instance(), &Konsole::ProfileManager::profileChanged, this, &Konsole::SessionController::updateFilterList);
@@ -179,7 +189,7 @@ SessionController::SessionController(Session* sessionParam, TerminalDisplay* vie
     connect(this, &Konsole::SessionController::tabRenamedByUser, session(), &Konsole::Session::tabTitleSetByUser);
     connect(this, &Konsole::SessionController::tabColoredByUser, session(), &Konsole::Session::tabColorSetByUser);
 
-    connect(session() , &Konsole::Session::currentDirectoryChanged , this , &Konsole::SessionController::currentDirectoryChanged);
+    connect(session(), &Konsole::Session::currentDirectoryChanged, this, &Konsole::SessionController::currentDirectoryChanged);
 
     // listen for color changes
     connect(session(), &Konsole::Session::changeBackgroundColorRequest, view()->terminalColor(), &TerminalColor::setBackgroundColor);
@@ -206,72 +216,68 @@ SessionController::SessionController(Session* sessionParam, TerminalDisplay* vie
     // with the session
     _interactionTimer = new QTimer(session());
     _interactionTimer->setSingleShot(true);
-    _interactionTimer->setInterval(500);
+    _interactionTimer->setInterval(2000);
     connect(_interactionTimer, &QTimer::timeout, this, &Konsole::SessionController::snapshot);
-    connect(view(), &Konsole::TerminalDisplay::compositeFocusChanged,
-            this, [this](bool focused) { if (focused) { interactionHandler(); }});
-    connect(view(), &Konsole::TerminalDisplay::keyPressedSignal,
-            this, &Konsole::SessionController::interactionHandler);
-
-    // take a snapshot of the session state periodically in the background
-    auto backgroundTimer = new QTimer(session());
-    backgroundTimer->setSingleShot(false);
-    backgroundTimer->setInterval(2000);
-    connect(backgroundTimer, &QTimer::timeout, this, &Konsole::SessionController::snapshot);
-    backgroundTimer->start();
+    connect(view(), &Konsole::TerminalDisplay::compositeFocusChanged, this, [this](bool focused) {
+        if (focused) {
+            interactionHandler();
+        }
+    });
+    connect(view(), &Konsole::TerminalDisplay::keyPressedSignal, this, &Konsole::SessionController::interactionHandler);
+    connect(session()->emulation(), &Konsole::Emulation::outputChanged, this, &Konsole::SessionController::interactionHandler);
 
     // xterm '10;?' request
-    connect(session(), &Konsole::Session::getForegroundColor,
-            this, &Konsole::SessionController::sendForegroundColor);
+    connect(session(), &Konsole::Session::getForegroundColor, this, &Konsole::SessionController::sendForegroundColor);
     // xterm '11;?' request
-    connect(session(), &Konsole::Session::getBackgroundColor,
-            this, &Konsole::SessionController::sendBackgroundColor);
+    connect(session(), &Konsole::Session::getBackgroundColor, this, &Konsole::SessionController::sendBackgroundColor);
 
     _allControllers.insert(this);
 
     // A list of programs that accept Ctrl+C to clear command line used
     // before outputting bookmark.
-    _bookmarkValidProgramsToClear = QStringList({
-        QStringLiteral("bash"),
-        QStringLiteral("fish"),
-        QStringLiteral("sh"),
-        QStringLiteral("tcsh"),
-        QStringLiteral("zsh")
-    });
+    _bookmarkValidProgramsToClear =
+        QStringList({QStringLiteral("bash"), QStringLiteral("fish"), QStringLiteral("sh"), QStringLiteral("tcsh"), QStringLiteral("zsh")});
 
     setupSearchBar();
     _searchBar->setVisible(_isSearchBarEnabled);
+
+    // Setup default state for mouse tracking
+    const bool allowMouseTracking = currentProfile->property<bool>(Profile::AllowMouseTracking);
+    view()->setAllowMouseTracking(allowMouseTracking);
+    actionCollection()->action(QStringLiteral("allow-mouse-tracking"))->setChecked(allowMouseTracking);
 }
 
 SessionController::~SessionController()
 {
     _allControllers.remove(this);
 
-    if(factory() != nullptr) {
+    if (factory() != nullptr) {
         factory()->removeClient(this);
     }
 }
-void SessionController::trackOutput(QKeyEvent* event)
+void SessionController::trackOutput(QKeyEvent *event)
 {
     Q_ASSERT(view()->screenWindow());
 
     // Qt has broken something, so we can't rely on just checking if certain
     // keys are passed as modifiers anymore.
     const int key = event->key();
-    const bool shouldNotTriggerScroll =
-        key == Qt::Key_Super_L      ||
-        key == Qt::Key_Super_R      ||
-        key == Qt::Key_Hyper_L      ||
-        key == Qt::Key_Hyper_R      ||
-        key == Qt::Key_Shift        ||
-        key == Qt::Key_Control      ||
-        key == Qt::Key_Meta         ||
-        key == Qt::Key_Alt          ||
-        key == Qt::Key_AltGr        ||
-        key == Qt::Key_CapsLock     ||
-        key == Qt::Key_NumLock      ||
-        key == Qt::Key_ScrollLock;
 
+    /* clang-format off */
+    const bool shouldNotTriggerScroll =
+        key == Qt::Key_Super_L
+        || key == Qt::Key_Super_R
+        || key == Qt::Key_Hyper_L
+        || key == Qt::Key_Hyper_R
+        || key == Qt::Key_Shift
+        || key == Qt::Key_Control
+        || key == Qt::Key_Meta
+        || key == Qt::Key_Alt
+        || key == Qt::Key_AltGr
+        || key == Qt::Key_CapsLock
+        || key == Qt::Key_NumLock
+        || key == Qt::Key_ScrollLock;
+    /* clang-format on */
 
     // Only jump to the bottom if the user actually typed something in,
     // not if the user e. g. just pressed a modifier.
@@ -307,7 +313,9 @@ void SessionController::viewFocusChangeHandler(bool focused)
 
 void SessionController::interactionHandler()
 {
-    _interactionTimer->start();
+    if (!_interactionTimer->isActive()) {
+        _interactionTimer->start();
+    }
 }
 
 void SessionController::snapshot()
@@ -315,7 +323,7 @@ void SessionController::snapshot()
     Q_ASSERT(!session().isNull());
 
     QString title = session()->getDynamicTitle();
-    title         = title.simplified();
+    title = title.simplified();
 
     // Visualize that the session is broadcasting to others
     if ((_copyToGroup != nullptr) && _copyToGroup->sessions().count() > 1) {
@@ -325,6 +333,10 @@ void SessionController::snapshot()
     // use the fallback title if needed
     if (title.isEmpty()) {
         title = session()->title(Session::NameRole);
+    }
+
+    if (!_autoSaveTask.isNull()) {
+        title.append(QStringLiteral(" (autosaving)"));
     }
 
     QColor color = session()->color();
@@ -343,11 +355,18 @@ void SessionController::snapshot()
     if (_monitorProcessFinish) {
         bool isForegroundProcessActive = session()->isForegroundProcessActive();
         if (!_previousForegroundProcessName.isNull() && !isForegroundProcessActive) {
-            KNotification::event(session()->hasFocus() ? QStringLiteral("ProcessFinished") : QStringLiteral("ProcessFinishedHidden"),
-                                 i18n("The process '%1' has finished running in session '%2'", _previousForegroundProcessName, session()->nameTitle()),
-                                 QPixmap(),
-                                 QApplication::activeWindow(),
-                                 KNotification::CloseWhenWidgetActivated);
+            KNotification *notification = new KNotification(session()->hasFocus() ? QStringLiteral("ProcessFinished") : QStringLiteral("ProcessFinishedHidden"),
+                                                            KNotification::CloseWhenWindowActivated);
+            notification->setWindow(view()->windowHandle());
+            notification->setText(i18n("The process '%1' has finished running in session '%2'", _previousForegroundProcessName, session()->nameTitle()));
+            auto action = notification->addDefaultAction(i18n("Show session"));
+            connect(action, &KNotificationAction::activated, this, [this, notification] {
+                view()->notificationClicked(notification->xdgActivationToken());
+            });
+            notification->sendEvent();
+            if (_monitorOnce) {
+                actionCollection()->action(QStringLiteral("monitor-process-finish"))->setChecked(false);
+            }
         }
         _previousForegroundProcessName = isForegroundProcessActive ? session()->foregroundProcessName() : QString();
     }
@@ -371,11 +390,10 @@ void SessionController::rename()
     renameSession();
 }
 
-void SessionController::openUrl(const QUrl& url)
+void SessionController::openUrl(const QUrl &url)
 {
     // Clear shell's command line
-    if (!session()->isForegroundProcessActive()
-            && _bookmarkValidProgramsToClear.contains(session()->foregroundProcessName())) {
+    if (!session()->isForegroundProcessActive() && _bookmarkValidProgramsToClear.contains(session()->foregroundProcessName())) {
         session()->sendTextToTerminal(QChar(0x03), QLatin1Char('\n')); // Ctrl+C
     }
 
@@ -421,24 +439,22 @@ void SessionController::openUrl(const QUrl& url)
         session()->sendTextToTerminal(telnetCommand, QLatin1Char('\r'));
 
     } else {
-        //TODO Implement handling for other Url types
+        // TODO Implement handling for other Url types
 
-        KMessageBox::sorry(view()->window(),
-                           i18n("Konsole does not know how to open the bookmark: ") +
-                           url.toDisplayString());
+        KMessageBox::error(view()->window(), i18n("Konsole does not know how to open the bookmark: ") + url.toDisplayString());
 
         qCDebug(KonsoleDebug) << "Unable to open bookmark at url" << url << ", I do not know"
-                   << " how to handle the protocol " << url.scheme();
+                              << " how to handle the protocol " << url.scheme();
     }
 }
 
 void SessionController::setupPrimaryScreenSpecificActions(bool use)
 {
-    KActionCollection* collection = actionCollection();
-    QAction* clearAction = collection->action(QStringLiteral("clear-history"));
-    QAction* resetAction = collection->action(QStringLiteral("clear-history-and-reset"));
-    QAction* selectAllAction = collection->action(QStringLiteral("select-all"));
-    QAction* selectLineAction = collection->action(QStringLiteral("select-line"));
+    KActionCollection *collection = actionCollection();
+    QAction *clearAction = collection->action(QStringLiteral("clear-history"));
+    QAction *resetAction = collection->action(QStringLiteral("clear-history-and-reset"));
+    QAction *selectAllAction = collection->action(QStringLiteral("select-all"));
+    QAction *selectLineAction = collection->action(QStringLiteral("select-line"));
 
     // these actions are meaningful only when primary screen is used.
     clearAction->setEnabled(use);
@@ -447,19 +463,27 @@ void SessionController::setupPrimaryScreenSpecificActions(bool use)
     selectLineAction->setEnabled(use);
 }
 
-void SessionController::selectionChanged(const QString& selectedText)
+void SessionController::selectionChanged(const bool selectionEmpty)
 {
-    _selectedText = selectedText;
-    updateCopyAction(selectedText);
+    _selectionChanged = true;
+    _selectionEmpty = selectionEmpty;
+    updateCopyAction(selectionEmpty);
 }
 
-void SessionController::updateCopyAction(const QString& selectedText)
+void SessionController::updateCopyAction(const bool selectionEmpty)
 {
-    QAction* copyAction = actionCollection()->action(QStringLiteral("edit_copy"));
-    QAction* copyContextMenu = actionCollection()->action(QStringLiteral("edit_copy_contextmenu"));
+    QAction *copyAction = actionCollection()->action(QStringLiteral("edit_copy"));
+    QAction *copyContextMenu = actionCollection()->action(QStringLiteral("edit_copy_contextmenu"));
     // copy action is meaningful only when some text is selected.
-    copyAction->setEnabled(!selectedText.isEmpty());
-    copyContextMenu->setVisible(!selectedText.isEmpty());
+    bool hasRepl = view() && view()->screenWindow() && view()->screenWindow()->screen() && view()->screenWindow()->screen()->hasRepl();
+    copyAction->setEnabled(!selectionEmpty);
+    copyContextMenu->setVisible(!selectionEmpty || hasRepl);
+    QAction *Action = actionCollection()->action(QStringLiteral("edit_copy_contextmenu_in"));
+    Action->setVisible(!selectionEmpty && hasRepl);
+    Action = actionCollection()->action(QStringLiteral("edit_copy_contextmenu_out"));
+    Action->setVisible(!selectionEmpty && hasRepl);
+    Action = actionCollection()->action(QStringLiteral("edit_copy_contextmenu_in_out"));
+    Action->setVisible(!selectionEmpty && hasRepl);
 }
 
 void SessionController::updateWebSearchMenu()
@@ -468,10 +492,14 @@ void SessionController::updateWebSearchMenu()
     _webSearchMenu->setVisible(false);
     _webSearchMenu->menu()->clear();
 
-    if (_selectedText.isEmpty()) {
+    if (_selectionEmpty) {
         return;
     }
 
+    if (_selectionChanged) {
+        _selectedText = view()->screenWindow()->selectedText(Screen::PreserveLineBreaks);
+        _selectionChanged = false;
+    }
     QString searchText = _selectedText;
     searchText = searchText.replace(QLatin1Char('\n'), QLatin1Char(' ')).replace(QLatin1Char('\r'), QLatin1Char(' ')).simplified();
 
@@ -481,7 +509,7 @@ void SessionController::updateWebSearchMenu()
 
     // Is 'Enable Web shortcuts' checked in System Settings?
     KSharedConfigPtr kuriikwsConfig = KSharedConfig::openConfig(QStringLiteral("kuriikwsfilterrc"));
-    if (!kuriikwsConfig->group("General").readEntry("EnableWebShortcuts", true)) {
+    if (!kuriikwsConfig->group(QStringLiteral("General")).readEntry("EnableWebShortcuts", true)) {
         return;
     }
 
@@ -491,15 +519,17 @@ void SessionController::updateWebSearchMenu()
     if (KUriFilter::self()->filterSearchUri(filterData, KUriFilter::NormalTextFilter)) {
         const QStringList searchProviders = filterData.preferredSearchProviders();
         if (!searchProviders.isEmpty()) {
-            _webSearchMenu->setText(i18n("Search for '%1' with",  KStringHandler::rsqueeze(searchText, 16)));
+            _webSearchMenu->setText(i18n("Search for '%1' with", KStringHandler::rsqueeze(searchText, 16)));
 
-            QAction* action = nullptr;
+            QAction *action = nullptr;
 
             for (const QString &searchProvider : searchProviders) {
                 action = new QAction(searchProvider, _webSearchMenu);
                 action->setIcon(QIcon::fromTheme(filterData.iconNameForPreferredSearchProvider(searchProvider)));
                 action->setData(filterData.queryForPreferredSearchProvider(searchProvider));
-                connect(action, &QAction::triggered, this, &Konsole::SessionController::handleWebShortcutAction);
+                connect(action, &QAction::triggered, this, [this, action]() {
+                    handleWebShortcutAction(action);
+                });
                 _webSearchMenu->addAction(action);
             }
 
@@ -515,31 +545,30 @@ void SessionController::updateWebSearchMenu()
     }
 }
 
-void SessionController::handleWebShortcutAction()
+void SessionController::handleWebShortcutAction(QAction *action)
 {
-    auto * action = qobject_cast<QAction*>(sender());
     if (action == nullptr) {
         return;
     }
 
     KUriFilterData filterData(action->data().toString());
 
-    if (KUriFilter::self()->filterUri(filterData, { QStringLiteral("kurisearchfilter") })) {
+    if (KUriFilter::self()->filterUri(filterData, {QStringLiteral("kurisearchfilter")})) {
         const QUrl url = filterData.uri();
 
         auto *job = new KIO::OpenUrlJob(url);
-        job->setUiDelegate(new KIO::JobUiDelegate(KJobUiDelegate::AutoHandlingEnabled, QApplication::activeWindow()));
+        job->setUiDelegate(KIO::createDefaultJobUiDelegate(KJobUiDelegate::AutoHandlingEnabled, QApplication::activeWindow()));
         job->start();
     }
 }
 
 void SessionController::configureWebShortcuts()
 {
-    auto job = new KIO::CommandLauncherJob(QStringLiteral("kcmshell5"), { QStringLiteral("webshortcuts") });
+    auto job = new KIO::CommandLauncherJob(QStringLiteral("kcmshell6"), {QStringLiteral("webshortcuts")});
     job->start();
 }
 
-void SessionController::sendSignal(QAction* action)
+void SessionController::sendSignal(QAction *action)
 {
     const auto signal = action->data().toInt();
     session()->sendSignal(signal);
@@ -557,13 +586,23 @@ void Konsole::SessionController::sendBackgroundColor(uint terminator)
     session()->reportBackgroundColor(c, terminator);
 }
 
-void SessionController::toggleReadOnly()
+void SessionController::toggleReadOnly(QAction *action)
 {
-    auto *action = qobject_cast<QAction*>(sender());
     if (action != nullptr) {
         bool readonly = !isReadOnly();
         session()->setReadOnly(readonly);
     }
+}
+
+void SessionController::toggleAllowMouseTracking(QAction *action)
+{
+    if (action == nullptr) {
+        // Crash if running in debug build (aka. someone developing)
+        Q_ASSERT(false && "Invalid function called toggleAllowMouseTracking");
+        return;
+    }
+
+    _sessionDisplayConnection->view()->setAllowMouseTracking(action->isChecked());
 }
 
 void SessionController::removeSearchFilter()
@@ -581,29 +620,36 @@ void SessionController::setupSearchBar()
 {
     connect(_searchBar, &Konsole::IncrementalSearchBar::unhandledMovementKeyPressed, this, &Konsole::SessionController::movementKeyFromSearchBarReceived);
     connect(_searchBar, &Konsole::IncrementalSearchBar::closeClicked, this, &Konsole::SessionController::searchClosed);
+    connect(_searchBar, &Konsole::IncrementalSearchBar::closeClicked, view()->scrollBar(), &Konsole::TerminalScrollBar::clearSearchLines);
     connect(_searchBar, &Konsole::IncrementalSearchBar::searchFromClicked, this, &Konsole::SessionController::searchFrom);
     connect(_searchBar, &Konsole::IncrementalSearchBar::findNextClicked, this, &Konsole::SessionController::findNextInHistory);
     connect(_searchBar, &Konsole::IncrementalSearchBar::findPreviousClicked, this, &Konsole::SessionController::findPreviousInHistory);
-    connect(_searchBar, &Konsole::IncrementalSearchBar::highlightMatchesToggled , this , &Konsole::SessionController::highlightMatches);
+    connect(_searchBar,
+            &Konsole::IncrementalSearchBar::reverseSearchToggled,
+            this,
+            &Konsole::SessionController::updateMenuIconsAccordingToReverseSearchSetting);
+    connect(_searchBar, &Konsole::IncrementalSearchBar::highlightMatchesToggled, this, &Konsole::SessionController::highlightMatches);
     connect(_searchBar, &Konsole::IncrementalSearchBar::matchCaseToggled, this, &Konsole::SessionController::changeSearchMatch);
     connect(_searchBar, &Konsole::IncrementalSearchBar::matchRegExpToggled, this, &Konsole::SessionController::changeSearchMatch);
+
+    updateMenuIconsAccordingToReverseSearchSetting();
 }
 
-void SessionController::setShowMenuAction(QAction* action)
+void SessionController::setShowMenuAction(QAction *action)
 {
     _showMenuAction = action;
 }
 
 void SessionController::setupCommonActions()
 {
-    KActionCollection* collection = actionCollection();
+    KActionCollection *collection = actionCollection();
 
     // Close Session
-    QAction* action = collection->addAction(QStringLiteral("close-session"), this, &SessionController::closeSession);
+    QAction *action = collection->addAction(QStringLiteral("close-session"), this, &SessionController::closeSession);
     action->setText(i18n("&Close Session"));
 
     action->setIcon(QIcon::fromTheme(QStringLiteral("tab-close")));
-    collection->setDefaultShortcut(action, Konsole::ACCEL | Qt::SHIFT | Qt::Key_W);
+    collection->setDefaultShortcut(action, Konsole::ACCEL | Qt::Key_W);
 
     // Open Browser
     action = collection->addAction(QStringLiteral("open-browser"), this, &SessionController::openBrowser);
@@ -612,13 +658,10 @@ void SessionController::setupCommonActions()
 
     // Copy and Paste
     action = KStandardAction::copy(this, &SessionController::copy, collection);
-#ifdef Q_OS_MACOS
-    // Don't use the Konsole::ACCEL const here, we really want the Command key (Qt::META)
-    // TODO: check what happens if we leave it to Qt to assign the default?
-    collection->setDefaultShortcut(action, Qt::META | Qt::Key_C);
-#else
-    collection->setDefaultShortcut(action, Konsole::ACCEL | Qt::SHIFT | Qt::Key_C);
-#endif
+    QList<QKeySequence> copyShortcut;
+    copyShortcut.append(QKeySequence(Konsole::ACCEL | Qt::Key_C));
+    copyShortcut.append(QKeySequence(Qt::CTRL | Qt::Key_Insert));
+    collection->setDefaultShortcuts(action, copyShortcut);
     // disabled at first, since nothing has been selected now
     action->setEnabled(false);
 
@@ -630,13 +673,39 @@ void SessionController::setupCommonActions()
     action->setVisible(false);
     connect(action, &QAction::triggered, this, &SessionController::copy);
 
+    action = collection->addAction(QStringLiteral("split-view-left-right"));
+    action->setIcon(QIcon::fromTheme(QStringLiteral("view-split-left-right")));
+    action->setText(i18n("Split View Left-Right"));
+    connect(action, &QAction::triggered, this, &SessionController::requestSplitViewLeftRight);
+
+    action = collection->addAction(QStringLiteral("split-view-top-bottom"));
+    action->setIcon(QIcon::fromTheme(QStringLiteral("view-split-top-bottom")));
+    action->setText(i18n("Split View Top-Bottom"));
+    connect(action, &QAction::triggered, this, &SessionController::requestSplitViewTopBotton);
+
+    action = collection->addAction(QStringLiteral("edit_copy_contextmenu_in_out"));
+    action->setText(i18n("Copy except prompts"));
+    action->setIcon(QIcon::fromTheme(QStringLiteral("edit-copy")));
+    action->setVisible(false);
+    connect(action, &QAction::triggered, this, &SessionController::copyInputOutput);
+
+    action = collection->addAction(QStringLiteral("edit_copy_contextmenu_in"));
+    action->setText(i18n("Copy user input"));
+    action->setIcon(QIcon::fromTheme(QStringLiteral("edit-copy")));
+    action->setVisible(false);
+    connect(action, &QAction::triggered, this, &SessionController::copyInput);
+
+    action = collection->addAction(QStringLiteral("edit_copy_contextmenu_out"));
+    action->setText(i18n("Copy command output"));
+    action->setIcon(QIcon::fromTheme(QStringLiteral("edit-copy")));
+    action->setVisible(false);
+    connect(action, &QAction::triggered, this, &SessionController::copyOutput);
+
     action = KStandardAction::paste(this, &SessionController::paste, collection);
     QList<QKeySequence> pasteShortcut;
-#ifdef Q_OS_MACOS
-    pasteShortcut.append(QKeySequence(Qt::META | Qt::Key_V));
+    pasteShortcut.append(QKeySequence(Konsole::ACCEL | Qt::Key_V));
+#ifndef Q_OS_MACOS
     // No Insert key on Mac keyboards
-#else
-    pasteShortcut.append(QKeySequence(Konsole::ACCEL | Qt::SHIFT | Qt::Key_V));
     pasteShortcut.append(QKeySequence(Qt::SHIFT | Qt::Key_Insert));
 #endif
     collection->setDefaultShortcuts(action, pasteShortcut);
@@ -644,9 +713,9 @@ void SessionController::setupCommonActions()
     action = collection->addAction(QStringLiteral("paste-selection"), this, &SessionController::pasteFromX11Selection);
     action->setText(i18n("Paste Selection"));
 #ifdef Q_OS_MACOS
-    collection->setDefaultShortcut(action, Qt::META | Qt::SHIFT | Qt::Key_V);
+    collection->setDefaultShortcut(action, Qt::CTRL | Qt::SHIFT | Qt::Key_V);
 #else
-    collection->setDefaultShortcut(action, Konsole::ACCEL | Qt::SHIFT | Qt::Key_Insert);
+    collection->setDefaultShortcut(action, Qt::CTRL | Qt::SHIFT | Qt::Key_Insert);
 #endif
 
     _webSearchMenu = new KActionMenu(i18n("Web Search"), this);
@@ -654,10 +723,14 @@ void SessionController::setupCommonActions()
     _webSearchMenu->setVisible(false);
     collection->addAction(QStringLiteral("web-search"), _webSearchMenu);
 
-
     action = collection->addAction(QStringLiteral("select-all"), this, &SessionController::selectAll);
     action->setText(i18n("&Select All"));
     action->setIcon(QIcon::fromTheme(QStringLiteral("edit-select-all")));
+
+    action = collection->addAction(QStringLiteral("select-mode"), this, &SessionController::selectMode);
+    action->setText(i18n("Select &Mode"));
+    action->setIcon(QIcon::fromTheme(QStringLiteral("edit-select")));
+    collection->setDefaultShortcut(action, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_D));
 
     action = collection->addAction(QStringLiteral("select-line"), this, &SessionController::selectLine);
     action->setText(i18n("Select &Line"));
@@ -665,12 +738,20 @@ void SessionController::setupCommonActions()
     action = KStandardAction::saveAs(this, &SessionController::saveHistory, collection);
     action->setText(i18n("Save Output &As..."));
 #ifdef Q_OS_MACOS
-    action->setShortcut(QKeySequence(Qt::META | Qt::Key_S));
+    action->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_S));
 #endif
+
+    _startAutoSaveAction = collection->addAction(QStringLiteral("file-autosave"), this, &SessionController::autoSaveHistory);
+    _startAutoSaveAction->setText(i18n("Auto Save Output As..."));
+    _startAutoSaveAction->setVisible(true);
+
+    _stopAutoSaveAction = collection->addAction(QStringLiteral("stop-autosave"), this, &SessionController::stopAutoSaveHistory);
+    _stopAutoSaveAction->setText(i18n("Stop Auto Save"));
+    _stopAutoSaveAction->setVisible(false);
 
     action = KStandardAction::print(this, &SessionController::requestPrint, collection);
     action->setText(i18n("&Print Screen..."));
-    collection->setDefaultShortcut(action, Konsole::ACCEL | Qt::SHIFT | Qt::Key_P);
+    collection->setDefaultShortcut(action, Konsole::ACCEL | Qt::Key_P);
 
     action = collection->addAction(QStringLiteral("adjust-history"), this, &SessionController::showHistoryOptions);
     action->setText(i18n("Adjust Scrollback..."));
@@ -683,21 +764,27 @@ void SessionController::setupCommonActions()
     action = collection->addAction(QStringLiteral("clear-history-and-reset"), this, &SessionController::clearHistoryAndReset);
     action->setText(i18n("Clear Scrollback and Reset"));
     action->setIcon(QIcon::fromTheme(QStringLiteral("edit-clear-history")));
-    collection->setDefaultShortcut(action, Konsole::ACCEL | Qt::SHIFT | Qt::Key_K);
+    collection->setDefaultShortcut(action, Konsole::ACCEL | Qt::Key_K);
 
     // Profile Options
     action = collection->addAction(QStringLiteral("edit-current-profile"), this, &SessionController::editCurrentProfile);
-    action->setText(i18n("Edit Current Profile..."));
     action->setIcon(QIcon::fromTheme(QStringLiteral("document-properties")));
+    setEditProfileActionText(SessionManager::instance()->sessionProfile(session()));
 
-    _switchProfileMenu = new KActionMenu(i18n("Switch Profile"), this);
+    action = collection->addAction(QStringLiteral("next-profile"), this, &SessionController::nextProfile);
+    action->setIcon(QIcon::fromTheme(QStringLiteral("document-properties")));
+    action->setText(i18n("Next Profile"));
+    collection->setDefaultShortcut(action, Qt::CTRL | Qt::ALT | Qt::Key_N);
+
+    action = collection->addAction(QStringLiteral("prev-profile"), this, &SessionController::prevProfile);
+    action->setIcon(QIcon::fromTheme(QStringLiteral("document-properties")));
+    action->setText(i18n("Previous Profile"));
+    collection->setDefaultShortcut(action, Qt::CTRL | Qt::ALT | Qt::Key_M);
+
+    _switchProfileMenu = new KActionMenu(QIcon::fromTheme(QStringLiteral("exchange-positions")), i18n("Switch Profile"), this);
     collection->addAction(QStringLiteral("switch-profile"), _switchProfileMenu);
     connect(_switchProfileMenu->menu(), &QMenu::aboutToShow, this, &Konsole::SessionController::prepareSwitchProfileMenu);
-#if KWIDGETSADDONS_VERSION >= QT_VERSION_CHECK(5, 77, 0)
     _switchProfileMenu->setPopupMode(QToolButton::MenuButtonPopup);
-#else
-    _switchProfileMenu->setDelayed(false);
-#endif
 
     // History
     _findAction = KStandardAction::find(this, &SessionController::searchBarEvent, collection);
@@ -709,13 +796,13 @@ void SessionController::setupCommonActions()
     _findPreviousAction->setEnabled(false);
 
 #ifdef Q_OS_MACOS
-    collection->setDefaultShortcut(_findAction, Qt::META | Qt::Key_F);
-    collection->setDefaultShortcut(_findNextAction, Qt::META | Qt::Key_G);
-    collection->setDefaultShortcut(_findPreviousAction, Qt::META | Qt::SHIFT | Qt::Key_G);
+    collection->setDefaultShortcut(_findAction, QKeySequence(Qt::CTRL | Qt::Key_F));
+    collection->setDefaultShortcut(_findNextAction, QKeySequence(Qt::CTRL | Qt::Key_G));
+    collection->setDefaultShortcut(_findPreviousAction, Qt::CTRL | Qt::SHIFT | Qt::Key_G);
 #else
-    collection->setDefaultShortcut(_findAction, Konsole::ACCEL | Qt::SHIFT | Qt::Key_F);
+    collection->setDefaultShortcut(_findAction, Qt::CTRL | Qt::SHIFT | Qt::Key_F);
     collection->setDefaultShortcut(_findNextAction, Qt::Key_F3);
-    collection->setDefaultShortcut(_findPreviousAction, Qt::SHIFT | Qt::Key_F3);
+    collection->setDefaultShortcut(_findPreviousAction, QKeySequence{Qt::SHIFT | Qt::Key_F3});
 #endif
 
     // Character Encoding
@@ -724,76 +811,101 @@ void SessionController::setupCommonActions()
     collection->addAction(QStringLiteral("set-encoding"), _codecAction);
     _codecAction->setCurrentCodec(QString::fromUtf8(session()->codec()));
     connect(session(), &Konsole::Session::sessionCodecChanged, this, &Konsole::SessionController::updateCodecAction);
-    connect(_codecAction,
-#if KCONFIGWIDGETS_VERSION >= QT_VERSION_CHECK(5, 78, 0)
-            QOverload<QTextCodec *>::of(&KCodecAction::codecTriggered), this,
-#else
-            QOverload<QTextCodec *>::of(&KCodecAction::triggered), this,
-#endif
-            &Konsole::SessionController::changeCodec);
+
+    connect(_codecAction, &KCodecAction::codecNameTriggered, this, [this](const QByteArray &codecName) {
+        changeCodec(codecName);
+    });
+
+    connect(_codecAction, &KCodecAction::defaultItemTriggered, this, [this] {
+        Profile::Ptr profile = SessionManager::instance()->sessionProfile(session());
+        changeCodec(profile->defaultEncoding().toUtf8());
+    });
+
+    // Mouse tracking enabled
+    action = collection->addAction(QStringLiteral("allow-mouse-tracking"), this);
+    connect(action, &QAction::toggled, this, [this, action]() {
+        toggleAllowMouseTracking(action);
+    });
+    action->setText(i18nc("@item:inmenu Allows terminal applications to request mouse tracking", "Allow Mouse Tracking"));
+    action->setIcon(QIcon::fromTheme(QStringLiteral("input-mouse-symbolic")));
+    action->setCheckable(true);
 
     // Read-only
-    action = collection->addAction(QStringLiteral("view-readonly"), this, &SessionController::toggleReadOnly);
-    action->setText(i18nc("@item:inmenu A read only (locked) session", "Read-only"));
+    action = collection->addAction(QStringLiteral("view-readonly"), this);
+    connect(action, &QAction::toggled, this, [this, action]() {
+        toggleReadOnly(action);
+    });
+    action->setText(i18nc("@item:inmenu A read only (locked) session", "Read-Only"));
     action->setCheckable(true);
     updateReadOnlyActionStates();
 }
 
 void SessionController::setupExtraActions()
 {
-    KActionCollection* collection = actionCollection();
+    KActionCollection *collection = actionCollection();
 
     // Rename Session
-    QAction* action = collection->addAction(QStringLiteral("rename-session"), this, &SessionController::renameSession);
+    QAction *action = collection->addAction(QStringLiteral("rename-session"), this, &SessionController::renameSession);
     action->setText(i18n("&Configure or Rename Tab..."));
     action->setIcon(QIcon::fromTheme(QStringLiteral("edit-rename")));
-    collection->setDefaultShortcut(action, Konsole::ACCEL | Qt::ALT | Qt::Key_S);
+    collection->setDefaultShortcut(action, Qt::CTRL | Qt::ALT | Qt::Key_S);
 
     // Copy input to ==> all tabs
-    auto* copyInputToAllTabsAction = collection->add<KToggleAction>(QStringLiteral("copy-input-to-all-tabs"));
+    auto *copyInputToAllTabsAction = collection->add<KToggleAction>(QStringLiteral("copy-input-to-all-tabs"));
     copyInputToAllTabsAction->setText(i18n("&All Tabs in Current Window"));
     copyInputToAllTabsAction->setData(CopyInputToAllTabsMode);
     // this action is also used in other place, so remember it
     _copyInputToAllTabsAction = copyInputToAllTabsAction;
 
     // Copy input to ==> selected tabs
-    auto* copyInputToSelectedTabsAction = collection->add<KToggleAction>(QStringLiteral("copy-input-to-selected-tabs"));
+    auto *copyInputToSelectedTabsAction = collection->add<KToggleAction>(QStringLiteral("copy-input-to-selected-tabs"));
     copyInputToSelectedTabsAction->setText(i18n("&Select Tabs..."));
-    collection->setDefaultShortcut(copyInputToSelectedTabsAction, Konsole::ACCEL | Qt::SHIFT | Qt::Key_Period);
+    collection->setDefaultShortcut(copyInputToSelectedTabsAction, Konsole::ACCEL | Qt::Key_Period);
     copyInputToSelectedTabsAction->setData(CopyInputToSelectedTabsMode);
 
     // Copy input to ==> none
-    auto* copyInputToNoneAction = collection->add<KToggleAction>(QStringLiteral("copy-input-to-none"));
+    auto *copyInputToNoneAction = collection->add<KToggleAction>(QStringLiteral("copy-input-to-none"));
     copyInputToNoneAction->setText(i18nc("@action:inmenu Do not select any tabs", "&None"));
-    collection->setDefaultShortcut(copyInputToNoneAction, Konsole::ACCEL | Qt::SHIFT | Qt::Key_Slash);
+    collection->setDefaultShortcut(copyInputToNoneAction, Konsole::ACCEL | Qt::Key_Slash);
     copyInputToNoneAction->setData(CopyInputToNoneMode);
     copyInputToNoneAction->setChecked(true); // the default state
 
     // The "Copy Input To" submenu
     // The above three choices are represented as combo boxes
-    auto* copyInputActions = collection->add<KSelectAction>(QStringLiteral("copy-input-to"));
+    auto *copyInputActions = collection->add<KSelectAction>(QStringLiteral("copy-input-to"));
     copyInputActions->setText(i18n("Copy Input To"));
     copyInputActions->addAction(copyInputToAllTabsAction);
     copyInputActions->addAction(copyInputToSelectedTabsAction);
     copyInputActions->addAction(copyInputToNoneAction);
-    connect(copyInputActions,
-            QOverload<QAction*>::of(&KSelectAction::triggered), this,
-            &Konsole::SessionController::copyInputActionsTriggered);
+    connect(copyInputActions, &KSelectAction::actionTriggered, this, &Konsole::SessionController::copyInputActionsTriggered);
+    _copyInputActions = copyInputActions;
 
     action = collection->addAction(QStringLiteral("zmodem-upload"), this, &SessionController::zmodemUpload);
     action->setText(i18n("&ZModem Upload..."));
     action->setIcon(QIcon::fromTheme(QStringLiteral("document-open")));
-    collection->setDefaultShortcut(action, Konsole::ACCEL | Qt::ALT | Qt::Key_U);
+    collection->setDefaultShortcut(action, Qt::CTRL | Qt::ALT | Qt::Key_U);
 
     // Monitor
-    KToggleAction* toggleAction = new KToggleAction(i18n("Monitor for &Activity"), this);
-    collection->setDefaultShortcut(toggleAction, Konsole::ACCEL | Qt::SHIFT | Qt::Key_A);
+    KToggleAction *toggleAction = new KToggleAction(i18n("One-Shot Monitors"), this);
+    action = collection->addAction(QStringLiteral("monitor-once"), toggleAction);
+    connect(action, &QAction::toggled, this, &Konsole::SessionController::monitorOnce);
+    action->setIcon(QIcon::fromTheme(QStringLiteral("tools-media-optical-burn")));
+
+    toggleAction = new KToggleAction(i18n("Monitor for &Prompt"), this);
+    collection->setDefaultShortcut(toggleAction, Konsole::ACCEL | Qt::Key_R);
+    action = collection->addAction(QStringLiteral("monitor-prompt"), toggleAction);
+    connect(action, &QAction::toggled, this, &Konsole::SessionController::monitorPrompt);
+    action->setIcon(QIcon::fromTheme(QStringLiteral("tools-media-optical-burn")));
+    action->setVisible(false);
+
+    toggleAction = new KToggleAction(i18n("Monitor for &Activity"), this);
+    collection->setDefaultShortcut(toggleAction, Konsole::ACCEL | Qt::Key_A);
     action = collection->addAction(QStringLiteral("monitor-activity"), toggleAction);
     connect(action, &QAction::toggled, this, &Konsole::SessionController::monitorActivity);
     action->setIcon(QIcon::fromTheme(QStringLiteral("tools-media-optical-burn")));
 
     toggleAction = new KToggleAction(i18n("Monitor for &Silence"), this);
-    collection->setDefaultShortcut(toggleAction, Konsole::ACCEL | Qt::SHIFT | Qt::Key_I);
+    collection->setDefaultShortcut(toggleAction, Konsole::ACCEL | Qt::Key_I);
     action = collection->addAction(QStringLiteral("monitor-silence"), toggleAction);
     connect(action, &QAction::toggled, this, &Konsole::SessionController::monitorSilence);
     action->setIcon(QIcon::fromTheme(QStringLiteral("tools-media-optical-copy")));
@@ -808,38 +920,37 @@ void SessionController::setupExtraActions()
     action->setText(i18n("Enlarge Font"));
     action->setIcon(QIcon::fromTheme(QStringLiteral("format-font-size-more")));
     QList<QKeySequence> enlargeFontShortcut;
-    enlargeFontShortcut.append(QKeySequence(Konsole::ACCEL | Qt::Key_Plus));
-    enlargeFontShortcut.append(QKeySequence(Konsole::ACCEL | Qt::Key_Equal));
+    enlargeFontShortcut.append(QKeySequence(Qt::CTRL | Qt::Key_Plus));
+    enlargeFontShortcut.append(QKeySequence(Qt::CTRL | Qt::Key_Equal));
     collection->setDefaultShortcuts(action, enlargeFontShortcut);
 
     action = collection->addAction(QStringLiteral("shrink-font"), this, &SessionController::decreaseFontSize);
     action->setText(i18n("Shrink Font"));
     action->setIcon(QIcon::fromTheme(QStringLiteral("format-font-size-less")));
-    collection->setDefaultShortcut(action, Konsole::ACCEL | Qt::Key_Minus);
+    collection->setDefaultShortcut(action, QKeySequence(Qt::CTRL | Qt::Key_Minus));
 
     action = collection->addAction(QStringLiteral("reset-font-size"), this, &SessionController::resetFontSize);
     action->setText(i18n("Reset Font Size"));
-    collection->setDefaultShortcut(action, Konsole::ACCEL | Qt::ALT | Qt::Key_0);
+    collection->setDefaultShortcut(action, Qt::CTRL | Qt::ALT | Qt::Key_0);
 
+#ifndef Q_OS_WIN
     // Send signal
-    auto* sendSignalActions = collection->add<KSelectAction>(QStringLiteral("send-signal"));
+    auto *sendSignalActions = collection->add<KSelectAction>(QStringLiteral("send-signal"));
     sendSignalActions->setText(i18n("Send Signal"));
-    connect(sendSignalActions,
-            QOverload<QAction*>::of(&KSelectAction::triggered), this,
-            &Konsole::SessionController::sendSignal);
+    connect(sendSignalActions, &KSelectAction::actionTriggered, this, &Konsole::SessionController::sendSignal);
 
     action = collection->addAction(QStringLiteral("sigstop-signal"));
-    action->setText(i18n("&Suspend Task")   + QStringLiteral(" (STOP)"));
+    action->setText(i18n("&Suspend Task") + QStringLiteral(" (STOP)"));
     action->setData(SIGSTOP);
     sendSignalActions->addAction(action);
 
     action = collection->addAction(QStringLiteral("sigcont-signal"));
-    action->setText(i18n("&Continue Task")  + QStringLiteral(" (CONT)"));
+    action->setText(i18n("&Continue Task") + QStringLiteral(" (CONT)"));
     action->setData(SIGCONT);
     sendSignalActions->addAction(action);
 
     action = collection->addAction(QStringLiteral("sighup-signal"));
-    action->setText(i18n("&Hangup")         + QStringLiteral(" (HUP)"));
+    action->setText(i18n("&Hangup") + QStringLiteral(" (HUP)"));
     action->setData(SIGHUP);
     sendSignalActions->addAction(action);
 
@@ -854,19 +965,20 @@ void SessionController::setupExtraActions()
     sendSignalActions->addAction(action);
 
     action = collection->addAction(QStringLiteral("sigkill-signal"));
-    action->setText(i18n("&Kill Task")      + QStringLiteral(" (KILL)"));
+    action->setText(i18n("&Kill Task") + QStringLiteral(" (KILL)"));
     action->setData(SIGKILL);
     sendSignalActions->addAction(action);
 
     action = collection->addAction(QStringLiteral("sigusr1-signal"));
-    action->setText(i18n("User Signal &1")   + QStringLiteral(" (USR1)"));
+    action->setText(i18n("User Signal &1") + QStringLiteral(" (USR1)"));
     action->setData(SIGUSR1);
     sendSignalActions->addAction(action);
 
     action = collection->addAction(QStringLiteral("sigusr2-signal"));
-    action->setText(i18n("User Signal &2")   + QStringLiteral(" (USR2)"));
+    action->setText(i18n("User Signal &2") + QStringLiteral(" (USR2)"));
     action->setData(SIGUSR2);
     sendSignalActions->addAction(action);
+#endif
 }
 
 void SessionController::switchProfile(const Profile::Ptr &profile)
@@ -874,6 +986,17 @@ void SessionController::switchProfile(const Profile::Ptr &profile)
     SessionManager::instance()->setSessionProfile(session(), profile);
     _switchProfileMenu->setIcon(QIcon::fromTheme(profile->icon()));
     updateFilterList(profile);
+    setEditProfileActionText(profile);
+}
+
+void SessionController::setEditProfileActionText(const Profile::Ptr &profile)
+{
+    QAction *action = actionCollection()->action(QStringLiteral("edit-current-profile"));
+    if (!profile->isEditable()) {
+        action->setText(i18n("Create New Profile..."));
+    } else {
+        action->setText(i18n("Edit Current Profile..."));
+    }
 }
 
 void SessionController::prepareSwitchProfileMenu()
@@ -886,22 +1009,26 @@ void SessionController::prepareSwitchProfileMenu()
     _switchProfileMenu->menu()->clear();
     _switchProfileMenu->menu()->addActions(_profileList->actions());
 }
-void SessionController::updateCodecAction(QTextCodec *codec)
+void SessionController::updateCodecAction(const QByteArray &codec)
 {
-    _codecAction->setCurrentCodec(codec);
+    _codecAction->setCurrentCodec(QString::fromUtf8(codec));
 }
 
-void SessionController::changeCodec(QTextCodec* codec)
+void SessionController::changeCodec(const QByteArray &codec)
 {
     session()->setCodec(codec);
 }
 
 void SessionController::editCurrentProfile()
 {
+    auto *dialog = new EditProfileDialog(QApplication::activeWindow());
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setModal(true);
+
     auto profile = SessionManager::instance()->sessionProfile(session());
     auto state = EditProfileDialog::ExistingProfile;
-    // Don't edit the Fallback profile, instead create a new one
-    if (profile->isFallback()) {
+    // Don't edit uneditable profiles, instead create a new one
+    if (!profile->isEditable()) {
         auto newProfile = Profile::Ptr(new Profile(profile));
         newProfile->clone(profile, true);
         const QString uniqueName = ProfileManager::instance()->generateUniqueName();
@@ -910,19 +1037,29 @@ void SessionController::editCurrentProfile()
         profile = newProfile;
         SessionManager::instance()->setSessionProfile(session(), profile);
         state = EditProfileDialog::NewProfile;
+
+        connect(dialog, &QDialog::accepted, this, [this, profile]() {
+            setEditProfileActionText(profile);
+        });
     }
 
-    auto *dialog = new EditProfileDialog(QApplication::activeWindow());
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    dialog->setModal(true);
     dialog->setProfile(profile, state);
 
-    connect(dialog, &QDialog::accepted, this, [profile]() {
-        ProfileManager::instance()->addProfile(profile);
-        ProfileManager::instance()->changeProfile(profile, profile->setProperties());
-    });
-
     dialog->show();
+}
+
+void SessionController::nextProfile()
+{
+    auto profile = SessionManager::instance()->sessionProfile(session());
+    auto next = *ProfileManager::instance()->nextProfile(profile);
+    SessionManager::instance()->setSessionProfile(session(), next);
+}
+
+void SessionController::prevProfile()
+{
+    auto profile = SessionManager::instance()->sessionProfile(session());
+    auto prev = *ProfileManager::instance()->prevProfile(profile);
+    SessionManager::instance()->setSessionProfile(session(), prev);
 }
 
 void SessionController::renameSession()
@@ -956,7 +1093,7 @@ void SessionController::renameSession()
             snapshot();
         }
 
-        if(remoteTabTitle != sessionRemoteTabTitleFormat) {
+        if (remoteTabTitle != sessionRemoteTabTitleFormat) {
             session()->setTabTitleFormat(Session::RemoteTabTitle, remoteTabTitle);
             Q_EMIT tabRenamedByUser(true);
             snapshot();
@@ -972,7 +1109,7 @@ void SessionController::renameSession()
     dialog->show();
 }
 
-// This is called upon Menu->Close Sesssion and right-click on tab->Close Tab
+// This is called upon Menu->Close Session and right-click on tab->Close Tab
 bool SessionController::confirmClose() const
 {
     if (session()->isForegroundProcessActive()) {
@@ -988,20 +1125,23 @@ bool SessionController::confirmClose() const
 
         QString question;
         if (title.isEmpty()) {
-            question = i18n("A program is currently running in this session."
-                            "  Are you sure you want to close it?");
+            question = i18n(
+                "A program is currently running in this session."
+                "  Are you sure you want to close it?");
         } else {
-            question = i18n("The program '%1' is currently running in this session."
-                            "  Are you sure you want to close it?", title);
+            question = i18n(
+                "The program '%1' is currently running in this session."
+                "  Are you sure you want to close it?",
+                title);
         }
 
-        int result = KMessageBox::warningYesNo(view()->window(),
-                                               question,
-                                               i18n("Confirm Close"),
-                                               KStandardGuiItem::yes(),
-                                               KStandardGuiItem::no(),
-                                               QStringLiteral("CloseSingleTab"));
-        return result == KMessageBox::Yes;
+        int result = KMessageBox::warningTwoActions(view()->window(),
+                                                    question,
+                                                    i18n("Confirm Close"),
+                                                    KGuiItem(i18nc("@action:button", "Close Program"), QStringLiteral("application-exit")),
+                                                    KStandardGuiItem::cancel(),
+                                                    QStringLiteral("CloseSingleTab"));
+        return result == KMessageBox::PrimaryAction;
     }
     return true;
 }
@@ -1020,15 +1160,22 @@ bool SessionController::confirmForceClose() const
 
         QString question;
         if (title.isEmpty()) {
-            question = i18n("A program in this session would not die."
-                            "  Are you sure you want to kill it by force?");
+            question = i18n(
+                "A program in this session would not die."
+                "  Are you sure you want to kill it by force?");
         } else {
-            question = i18n("The program '%1' is in this session would not die."
-                            "  Are you sure you want to kill it by force?", title);
+            question = i18n(
+                "The program '%1' in this session would not die."
+                "  Are you sure you want to kill it by force?",
+                title);
         }
 
-        int result = KMessageBox::warningYesNo(view()->window(), question, i18n("Confirm Close"));
-        return result == KMessageBox::Yes;
+        int result = KMessageBox::warningTwoActions(view()->window(),
+                                                    question,
+                                                    i18n("Confirm Close"),
+                                                    KGuiItem(i18nc("@action:button", "Kill Program"), QStringLiteral("application-exit")),
+                                                    KStandardGuiItem::cancel());
+        return result == KMessageBox::PrimaryAction;
     }
     return true;
 }
@@ -1064,16 +1211,45 @@ void SessionController::closeSession()
 //   2) transform url to get the desired result (ssh -> sftp, etc)
 void SessionController::openBrowser()
 {
-    const QUrl currentUrl = url().isLocalFile() ? url() : QUrl::fromLocalFile(QDir::homePath());
+    // if we requested the browser on a file, we can't use OpenUrlJob
+    // because it does not open the file in a browser, it opens another program
+    // based on it's mime type.
+    // so force open dolphin with  it selected.
+    // TODO: and for people that have other default file browsers such as
+    // konqueror and krusader?
 
-    auto *job = new KIO::OpenUrlJob(currentUrl);
-    job->setUiDelegate(new KIO::JobUiDelegate(KJobUiDelegate::AutoHandlingEnabled, QApplication::activeWindow()));
-    job->start();
+    if (_currentHotSpot && _currentHotSpot->type() == HotSpot::File) {
+        auto *fileHotSpot = qobject_cast<FileFilterHotSpot *>(_currentHotSpot.get());
+        assert(fileHotSpot);
+        auto *job = new KIO::OpenFileManagerWindowJob();
+        job->setHighlightUrls({fileHotSpot->fileItem().url()});
+        job->start();
+    } else {
+        const QUrl currentUrl = url().isLocalFile() ? url() : QUrl::fromLocalFile(QDir::homePath());
+        auto *job = new KIO::OpenUrlJob(currentUrl);
+        job->setUiDelegate(KIO::createDefaultJobUiDelegate(KJobUiDelegate::AutoHandlingEnabled, QApplication::activeWindow()));
+        job->start();
+    }
 }
 
 void SessionController::copy()
 {
     view()->copyToClipboard();
+}
+
+void SessionController::copyInput()
+{
+    view()->copyToClipboard(Screen::ExcludePrompt | Screen::ExcludeOutput);
+}
+
+void SessionController::copyOutput()
+{
+    view()->copyToClipboard(Screen::ExcludePrompt | Screen::ExcludeInput);
+}
+
+void SessionController::copyInputOutput()
+{
+    view()->copyToClipboard(Screen::ExcludePrompt);
 }
 
 void SessionController::paste()
@@ -1088,24 +1264,39 @@ void SessionController::selectAll()
 {
     view()->selectAll();
 }
+void SessionController::selectMode()
+{
+    if (!session().isNull()) {
+        bool Mode = session()->getSelectMode();
+        setSelectMode(!Mode);
+    }
+}
+void SessionController::setSelectMode(bool mode)
+{
+    if (!session().isNull()) {
+        session()->setSelectMode(mode);
+        view()->setSelectMode(mode);
+    }
+}
+
 void SessionController::selectLine()
 {
     view()->selectCurrentLine();
 }
-static const KXmlGuiWindow* findWindow(const QObject* object)
+static const KXmlGuiWindow *findWindow(const QObject *object)
 {
     // Walk up the QObject hierarchy to find a KXmlGuiWindow.
     while (object != nullptr) {
-        const auto* window = qobject_cast<const KXmlGuiWindow*>(object);
+        const auto *window = qobject_cast<const KXmlGuiWindow *>(object);
         if (window != nullptr) {
-            return(window);
+            return (window);
         }
         object = object->parent();
     }
-    return(nullptr);
+    return (nullptr);
 }
 
-static bool hasTerminalDisplayInSameWindow(const Session* session, const KXmlGuiWindow* window)
+static bool hasTerminalDisplayInSameWindow(const Session *session, const KXmlGuiWindow *window)
 {
     // Iterate all TerminalDisplays of this Session ...
     const QList<TerminalDisplay *> views = session->views();
@@ -1113,13 +1304,13 @@ static bool hasTerminalDisplayInSameWindow(const Session* session, const KXmlGui
         // ... and check whether a TerminalDisplay has the same
         // window as given in the parameter
         if (window == findWindow(terminalDisplay)) {
-            return(true);
+            return (true);
         }
     }
-    return(false);
+    return (false);
 }
 
-void SessionController::copyInputActionsTriggered(QAction* action)
+void SessionController::copyInputActionsTriggered(QAction *action)
 {
     const auto mode = action->data().toInt();
 
@@ -1145,10 +1336,10 @@ void SessionController::copyInputToAllTabs()
     }
 
     // Find our window ...
-    const KXmlGuiWindow* myWindow = findWindow(view());
+    const KXmlGuiWindow *myWindow = findWindow(view());
 
     const QList<Session *> sessionsList = SessionManager::instance()->sessions();
-    QSet<Session*> group(sessionsList.begin(), sessionsList.end());
+    QSet<Session *> group(sessionsList.begin(), sessionsList.end());
     for (auto session : group) {
         // First, ensure that the session is removed
         // (necessary to avoid duplicates on addSession()!)
@@ -1166,7 +1357,7 @@ void SessionController::copyInputToAllTabs()
     Q_EMIT copyInputChanged(this);
 }
 
-void SessionController::copyInputToSelectedTabs()
+void SessionController::copyInputToSelectedTabs(QList<Session *> *sessions)
 {
     if (_copyToGroup == nullptr) {
         _copyToGroup = new SessionGroup(this);
@@ -1175,22 +1366,12 @@ void SessionController::copyInputToSelectedTabs()
         _copyToGroup->setMasterMode(SessionGroup::CopyInputToAll);
     }
 
-    auto *dialog = new CopyInputDialog(view());
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    dialog->setModal(true);
-    dialog->setMasterSession(session());
-
-    const QList<Session*> sessionsList = _copyToGroup->sessions();
-    QSet<Session*> currentGroup(sessionsList.begin(), sessionsList.end());
+    const QList<Session *> sessionsList = _copyToGroup->sessions();
+    QSet<Session *> currentGroup(sessionsList.begin(), sessionsList.end());
 
     currentGroup.remove(session());
 
-    dialog->setChosenSessions(currentGroup);
-
-    connect(dialog, &QDialog::accepted, this, [=]() {
-        QSet<Session*> newGroup = dialog->chosenSessions();
-        newGroup.remove(session());
-
+    auto update = [this](QSet<Session *> newGroup, QSet<Session *> currentGroup) {
         const QSet<Session *> completeGroup = newGroup | currentGroup;
         for (Session *session : completeGroup) {
             if (newGroup.contains(session) && !currentGroup.contains(session)) {
@@ -1204,20 +1385,38 @@ void SessionController::copyInputToSelectedTabs()
         _copyToGroup->setMasterMode(SessionGroup::CopyInputToAll);
         snapshot();
         Q_EMIT copyInputChanged(this);
-    });
+    };
 
-    dialog->show();
+    if (sessions != nullptr) {
+        QSet<Session *> newGroup(sessions->begin(), sessions->end());
+        newGroup.remove(session());
+        update(newGroup, currentGroup);
+    } else {
+        auto *dialog = new CopyInputDialog(view());
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setModal(true);
+        dialog->setMasterSession(session());
+        dialog->setChosenSessions(currentGroup);
+
+        connect(dialog, &QDialog::accepted, this, [=]() {
+            QSet<Session *> newGroup = dialog->chosenSessions();
+            newGroup.remove(session());
+            update(newGroup, currentGroup);
+        });
+
+        dialog->show();
+    }
 }
 
 void SessionController::copyInputToNone()
 {
-    if (_copyToGroup == nullptr) {      // No 'Copy To' is active
+    if (_copyToGroup == nullptr) { // No 'Copy To' is active
         return;
     }
 
-    // Once Qt5.14+ is the mininum, change to use range constructors
-    const QList<Session*> groupList = SessionManager::instance()->sessions();
-    QSet<Session*> group(groupList.begin(), groupList.end());
+    // Once Qt5.14+ is the minimum, change to use range constructors
+    const QList<Session *> groupList = SessionManager::instance()->sessions();
+    QSet<Session *> group(groupList.begin(), groupList.end());
 
     for (auto iterator : group) {
         Session *s = iterator;
@@ -1319,9 +1518,7 @@ void SessionController::listenForScreenWindowUpdates()
 
     connect(view()->screenWindow(), &Konsole::ScreenWindow::outputChanged, this, &Konsole::SessionController::updateSearchFilter);
     connect(view()->screenWindow(), &Konsole::ScreenWindow::scrolled, this, &Konsole::SessionController::updateSearchFilter);
-    connect(view()->screenWindow(),
-            &Konsole::ScreenWindow::currentResultLineChanged, view(),
-            QOverload<>::of(&Konsole::TerminalDisplay::update));
+    connect(view()->screenWindow(), &Konsole::ScreenWindow::currentResultLineChanged, view(), QOverload<>::of(&Konsole::TerminalDisplay::update));
 
     _listenForScreenWindowUpdates = true;
 }
@@ -1344,6 +1541,7 @@ void SessionController::searchBarEvent()
         _searchBar->focusLineEdit();
     } else {
         searchHistory(true);
+        searchTextChanged(_searchBar->searchText());
         _isSearchBarEnabled = true;
     }
 }
@@ -1364,18 +1562,14 @@ void SessionController::enableSearchBar(bool showSearchBar)
         connect(_searchBar, &Konsole::IncrementalSearchBar::searchReturnPressed, this, &Konsole::SessionController::findPreviousInHistory);
         connect(_searchBar, &Konsole::IncrementalSearchBar::searchShiftPlusReturnPressed, this, &Konsole::SessionController::findNextInHistory);
     } else {
-        disconnect(_searchBar, &Konsole::IncrementalSearchBar::searchChanged, this,
-                   &Konsole::SessionController::searchTextChanged);
-        disconnect(_searchBar, &Konsole::IncrementalSearchBar::searchReturnPressed, this,
-                   &Konsole::SessionController::findPreviousInHistory);
-        disconnect(_searchBar, &Konsole::IncrementalSearchBar::searchShiftPlusReturnPressed, this,
-                   &Konsole::SessionController::findNextInHistory);
+        disconnect(_searchBar, &Konsole::IncrementalSearchBar::searchChanged, this, &Konsole::SessionController::searchTextChanged);
+        disconnect(_searchBar, &Konsole::IncrementalSearchBar::searchReturnPressed, this, &Konsole::SessionController::findPreviousInHistory);
+        disconnect(_searchBar, &Konsole::IncrementalSearchBar::searchShiftPlusReturnPressed, this, &Konsole::SessionController::findNextInHistory);
         if ((!view().isNull()) && (view()->screenWindow() != nullptr)) {
             view()->screenWindow()->setCurrentResultLine(-1);
         }
     }
 }
-
 
 bool SessionController::reverseSearchChecked() const
 {
@@ -1383,6 +1577,14 @@ bool SessionController::reverseSearchChecked() const
 
     QBitArray options = _searchBar->optionsChecked();
     return options.at(IncrementalSearchBar::ReverseSearch);
+}
+
+bool SessionController::noWrapChecked() const
+{
+    Q_ASSERT(_searchBar);
+
+    QBitArray options = _searchBar->optionsChecked();
+    return options.at(IncrementalSearchBar::NoWrap);
 }
 
 QRegularExpression SessionController::regexpFromSearchBarOptions() const
@@ -1438,24 +1640,25 @@ void SessionController::setFindNextPrevEnabled(bool enabled)
     _findNextAction->setEnabled(enabled);
     _findPreviousAction->setEnabled(enabled);
 }
-void SessionController::searchTextChanged(const QString& text)
+
+void SessionController::searchTextChanged(const QString &text)
 {
     Q_ASSERT(view()->screenWindow());
 
-    if (_searchText == text) {
+    if (_searchText == text && _isSearchBarEnabled) {
         return;
     }
 
     _searchText = text;
 
     if (text.isEmpty()) {
-        view()->screenWindow()->clearSelection();
+        view()->clearMouseSelection();
         view()->screenWindow()->scrollTo(_searchStartLine);
     }
 
     // update search.  this is called even when the text is
     // empty to clear the view's filters
-    beginSearch(text , reverseSearchChecked() ? Enum::BackwardsSearch : Enum::ForwardsSearch);
+    beginSearch(text, reverseSearchChecked() ? Enum::BackwardsSearch : Enum::ForwardsSearch, noWrapChecked());
 }
 void SessionController::searchCompleted(bool success)
 {
@@ -1466,7 +1669,7 @@ void SessionController::searchCompleted(bool success)
     }
 }
 
-void SessionController::beginSearch(const QString& text, Enum::SearchDirection direction)
+void SessionController::beginSearch(const QString &text, Enum::SearchDirection direction, bool noWrap)
 {
     Q_ASSERT(_searchBar);
     Q_ASSERT(_searchFilter);
@@ -1487,14 +1690,17 @@ void SessionController::beginSearch(const QString& text, Enum::SearchDirection d
         auto task = new SearchHistoryTask(this);
 
         connect(task, &Konsole::SearchHistoryTask::completed, this, &Konsole::SessionController::searchCompleted);
+        connect(task, &Konsole::SearchHistoryTask::searchResults, view()->scrollBar(), &Konsole::TerminalScrollBar::searchLines);
 
         task->setRegExp(regExp);
         task->setSearchDirection(direction);
+        task->setNoWrap(noWrap);
         task->setAutoDelete(true);
         task->setStartLine(_searchStartLine);
-        task->addScreenWindow(session() , view()->screenWindow());
+        task->addScreenWindow(session(), view()->screenWindow());
         task->execute();
     } else if (text.isEmpty()) {
+        view()->scrollBar()->clearSearchLines();
         searchCompleted(false);
     }
 
@@ -1523,8 +1729,7 @@ void SessionController::searchFrom()
         setSearchStartTo(0);
     }
 
-
-    beginSearch(_searchBar->searchText(), reverseSearchChecked() ? Enum::BackwardsSearch : Enum::ForwardsSearch);
+    beginSearch(_searchBar->searchText(), reverseSearchChecked() ? Enum::BackwardsSearch : Enum::ForwardsSearch, noWrapChecked());
 }
 void SessionController::findNextInHistory()
 {
@@ -1533,7 +1738,7 @@ void SessionController::findNextInHistory()
 
     setSearchStartTo(_prevSearchResultLine);
 
-    beginSearch(_searchBar->searchText(), reverseSearchChecked() ? Enum::BackwardsSearch : Enum::ForwardsSearch);
+    beginSearch(_searchBar->searchText(), reverseSearchChecked() ? Enum::BackwardsSearch : Enum::ForwardsSearch, noWrapChecked());
 }
 void SessionController::findPreviousInHistory()
 {
@@ -1542,7 +1747,17 @@ void SessionController::findPreviousInHistory()
 
     setSearchStartTo(_prevSearchResultLine);
 
-    beginSearch(_searchBar->searchText(), reverseSearchChecked() ? Enum::ForwardsSearch : Enum::BackwardsSearch);
+    beginSearch(_searchBar->searchText(), reverseSearchChecked() ? Enum::ForwardsSearch : Enum::BackwardsSearch, noWrapChecked());
+}
+void SessionController::updateMenuIconsAccordingToReverseSearchSetting()
+{
+    if (reverseSearchChecked()) {
+        _findNextAction->setIcon(QIcon::fromTheme(QStringLiteral("go-up")));
+        _findPreviousAction->setIcon(QIcon::fromTheme(QStringLiteral("go-down")));
+    } else {
+        _findNextAction->setIcon(QIcon::fromTheme(QStringLiteral("go-down")));
+        _findPreviousAction->setIcon(QIcon::fromTheme(QStringLiteral("go-up")));
+    }
 }
 void SessionController::changeSearchMatch()
 {
@@ -1550,8 +1765,8 @@ void SessionController::changeSearchMatch()
     Q_ASSERT(_searchFilter);
 
     // reset Selection for new case match
-    view()->screenWindow()->clearSelection();
-    beginSearch(_searchBar->searchText(), reverseSearchChecked() ? Enum::BackwardsSearch : Enum::ForwardsSearch);
+    view()->clearMouseSelection();
+    beginSearch(_searchBar->searchText(), reverseSearchChecked() ? Enum::BackwardsSearch : Enum::ForwardsSearch, noWrapChecked());
 }
 void SessionController::showHistoryOptions()
 {
@@ -1577,7 +1792,7 @@ void SessionController::showHistoryOptions()
 
     dialog->show();
 }
-void SessionController::sessionResizeRequest(const QSize& size)
+void SessionController::sessionResizeRequest(const QSize &size)
 {
     ////qDebug() << "View resize requested to " << size;
     view()->setSize(size.width(), size.height());
@@ -1597,9 +1812,32 @@ void SessionController::scrollBackOptionsChanged(int mode, int lines)
     }
 }
 
+void SessionController::autoSaveHistory()
+{
+    _autoSaveTask = new SaveHistoryAutoTask(this);
+    _autoSaveTask->setAutoDelete(true);
+    _autoSaveTask->addSession(session());
+    _autoSaveTask->execute();
+
+    // Only show the button to start autosave when autosave is not ongoing.
+    // Only show the button to stop autosave when auytosave is ongoing.
+    connect(_autoSaveTask, &SaveHistoryAutoTask::completed, this, [&]() {
+        _startAutoSaveAction->setVisible(true);
+        _stopAutoSaveAction->setVisible(false);
+    });
+
+    _startAutoSaveAction->setVisible(false);
+    _stopAutoSaveAction->setVisible(true);
+}
+
+void SessionController::stopAutoSaveHistory()
+{
+    _autoSaveTask->stop();
+}
+
 void SessionController::saveHistory()
 {
-    SessionTask* task = new SaveHistoryTask(this);
+    SessionTask *task = new SaveHistoryTask(this);
     task->setAutoDelete(true);
     task->addSession(session());
     task->execute();
@@ -1608,7 +1846,7 @@ void SessionController::saveHistory()
 void SessionController::clearHistory()
 {
     session()->clearHistory();
-    view()->updateImage();   // To reset view scrollbar
+    view()->updateImage(); // To reset view scrollbar
     view()->repaint();
 }
 
@@ -1617,10 +1855,10 @@ void SessionController::clearHistoryAndReset()
     Profile::Ptr profile = SessionManager::instance()->sessionProfile(session());
     QByteArray name = profile->defaultEncoding().toUtf8();
 
-    Emulation* emulation = session()->emulation();
-    emulation->reset();
+    Emulation *emulation = session()->emulation();
+    emulation->reset(false, true);
     session()->refresh();
-    session()->setCodec(QTextCodec::codecForName(name));
+    session()->setCodec(name);
     clearHistory();
 }
 
@@ -1639,6 +1877,32 @@ void SessionController::resetFontSize()
     view()->terminalFont()->resetFontSize();
 }
 
+void SessionController::notifyPrompt()
+{
+    if (session()->isMonitorPrompt()) {
+        KNotification *notification =
+            new KNotification(session()->hasFocus() ? QStringLiteral("Prompt") : QStringLiteral("PromptHidden"), KNotification::CloseWhenWindowActivated);
+        notification->setWindow(view()->windowHandle());
+
+        notification->setText(i18n("The shell prompt is displayed in session '%1'", session()->nameTitle()));
+        auto action = notification->addDefaultAction(i18n("Show session"));
+        connect(action, &KNotificationAction::activated, this, [this, notification] {
+            view()->notificationClicked(notification->xdgActivationToken());
+        });
+        notification->sendEvent();
+        if (_monitorOnce) {
+            actionCollection()->action(QStringLiteral("monitor-prompt"))->setChecked(false);
+        }
+    }
+}
+void SessionController::monitorOnce(bool once)
+{
+    _monitorOnce = once;
+}
+void SessionController::monitorPrompt(bool monitor)
+{
+    session()->setMonitorPrompt(monitor);
+}
 void SessionController::monitorActivity(bool monitor)
 {
     session()->setMonitorActivity(monitor);
@@ -1731,12 +1995,17 @@ void SessionController::sessionAttributeChanged()
         title = session()->title(Session::NameRole);
     }
 
+#ifdef Q_OS_WIN
+    title = session()->userTitle();
+#endif
+
     setTitle(title);
     setColor(session()->color());
     Q_EMIT rawTitleChanged();
 }
 
-void SessionController::sessionReadOnlyChanged() {
+void SessionController::sessionReadOnlyChanged()
+{
     updateReadOnlyActionStates();
 
     // Update all views
@@ -1749,7 +2018,7 @@ void SessionController::sessionReadOnlyChanged() {
     }
 }
 
-void SessionController::showDisplayContextMenu(const QPoint& position)
+void SessionController::showDisplayContextMenu(const QPoint &position)
 {
     // needed to make sure the popup menu is available, even if a hosting
     // application did not merge our GUI.
@@ -1764,7 +2033,7 @@ void SessionController::showDisplayContextMenu(const QPoint& position)
         factory->addClient(this);
     }
 
-    QPointer<QMenu> popup = qobject_cast<QMenu*>(factory()->container(QStringLiteral("session-popup-menu"), this));
+    QPointer<QMenu> popup = qobject_cast<QMenu *>(factory()->container(QStringLiteral("session-popup-menu"), this));
     if (!popup.isNull()) {
         updateReadOnlyActionStates();
 
@@ -1773,18 +2042,47 @@ void SessionController::showDisplayContextMenu(const QPoint& position)
 
         // We don't actually use this shortcut, but we need to display it for consistency :/
         QAction *copy = actionCollection()->action(QStringLiteral("edit_copy_contextmenu"));
-#ifdef Q_OS_MACOS
-        copy->setShortcut(Qt::META | Qt::Key_C);
-#else
-        copy->setShortcut(Konsole::ACCEL | Qt::SHIFT | Qt::Key_C);
-#endif
+        copy->setShortcut(Konsole::ACCEL | Qt::Key_C);
 
+        // Adds a "Open Folder With" action
+        const QUrl currentUrl = url().isLocalFile() ? url() : QUrl::fromLocalFile(QDir::homePath());
+        KFileItem item(currentUrl);
+
+        const auto old = popup->actions();
+
+        const KFileItemListProperties props({item});
+        QScopedPointer<KFileItemActions> ac(new KFileItemActions());
+        ac->setItemListProperties(props);
+
+        ac->insertOpenWithActionsTo(popup->actions().value(4, nullptr), popup, QStringList{qApp->desktopFileName()});
+
+        auto newActions = popup->actions();
+        for (auto *elm : old) {
+            newActions.removeAll(elm);
+        }
+        // Finish Adding the "Open Folder With" action.
+
+        QList<QAction *> toRemove;
         // prepend content-specific actions such as "Open Link", "Copy Email Address" etc
-        QSharedPointer<HotSpot> hotSpot = view()->filterActions(position);
-        if (hotSpot != nullptr) {
-            popup->insertActions(popup->actions().value(0, nullptr), hotSpot->actions() << contentSeparator );
+        _currentHotSpot = view()->filterActions(position);
+        if (_currentHotSpot != nullptr) {
+            popup->insertActions(popup->actions().value(0, nullptr), _currentHotSpot->actions() << contentSeparator);
             popup->addAction(contentSeparator);
-            hotSpot->setupMenu(popup.data());
+            toRemove = _currentHotSpot->setupMenu(popup.data());
+
+            // The action above can create an action for Open Folder With,
+            // for the selected folder, but then we have two different
+            // Open Folder With - with different folders on each.
+            // Change the text of the second one, that points to the
+            // current folder.
+            for (auto *action : newActions) {
+                if (action->objectName() == QStringLiteral("openWith_submenu")) {
+                    action->setText(i18n("Open Current Folder With"));
+                }
+            }
+            toRemove = toRemove + newActions;
+        } else {
+            toRemove = newActions;
         }
 
         // always update this submenu before showing the context menu,
@@ -1794,27 +2092,24 @@ void SessionController::showDisplayContextMenu(const QPoint& position)
 
         _preventClose = true;
 
-        if (_showMenuAction != nullptr) {
-            if (  _showMenuAction->isChecked() ) {
-                popup->removeAction( _showMenuAction);
-            } else {
-                popup->insertAction(_switchProfileMenu, _showMenuAction);
+        if (!_addedHamburgerMenu) {
+            auto hamburger = static_cast<KHamburgerMenu *>(actionCollection()->action(KStandardAction::name(KStandardAction::HamburgerMenu)));
+            if (hamburger) {
+                hamburger->addToMenu(popup);
+                _addedHamburgerMenu = true;
             }
         }
 
         // they are here.
         // qDebug() << popup->actions().indexOf(contentActions[0]) << popup->actions().indexOf(contentActions[1]) << popup->actions()[3];
-        QAction* chosen = popup->exec(QCursor::pos());
+        QAction *chosen = popup->exec(QCursor::pos());
 
         // check for validity of the pointer to the popup menu
         if (!popup.isNull()) {
             delete contentSeparator;
             // Remove the 'Open with' actions from it.
-            const auto actList = popup->actions();
-            for (auto *action : actList) {
-                if (action->text().toLower().remove(QLatin1Char('&')).contains(i18n("open with"))) {
-                    popup->removeAction(action);
-                }
+            for (auto *act : toRemove) {
+                popup->removeAction(act);
             }
 
             // Remove the Accelerator for the copy shortcut so we don't have two actions with same shortcut.
@@ -1828,9 +2123,8 @@ void SessionController::showDisplayContextMenu(const QPoint& position)
             chosen->trigger();
         }
     } else {
-        qCDebug(KonsoleDebug) << "Unable to display popup menu for session"
-                   << session()->title(Session::NameRole)
-                   << ", no GUI factory available to build the popup.";
+        qCDebug(KonsoleDebug) << "Unable to display popup menu for session" << session()->title(Session::NameRole)
+                              << ", no GUI factory available to build the popup.";
     }
 }
 
@@ -1849,13 +2143,16 @@ void SessionController::zmodemDownload()
 {
     QString zmodem = QStandardPaths::findExecutable(QStringLiteral("rz"));
     if (zmodem.isEmpty()) {
+        zmodem = QStandardPaths::findExecutable(QStringLiteral("lrzsz-rz"));
+    }
+    if (zmodem.isEmpty()) {
         zmodem = QStandardPaths::findExecutable(QStringLiteral("lrz"));
     }
     if (!zmodem.isEmpty()) {
         const QString path = QFileDialog::getExistingDirectory(view(),
-                i18n("Save ZModem Download to..."),
-                QDir::homePath(),
-                QFileDialog::ShowDirsOnly | QFileDialog::DontResolveSymlinks);
+                                                               i18n("Save ZModem Download to..."),
+                                                               QDir::homePath(),
+                                                               QFileDialog::ShowDirsOnly | QFileDialog::DontResolveSymlinks);
 
         if (!path.isEmpty()) {
             session()->startZModem(zmodem, path, QStringList());
@@ -1873,25 +2170,25 @@ void SessionController::zmodemDownload()
 void SessionController::zmodemUpload()
 {
     if (session()->isZModemBusy()) {
-        KMessageBox::sorry(view(),
-                           i18n("<p>The current session already has a ZModem file transfer in progress.</p>"));
+        KMessageBox::information(view(), i18n("<p>The current session already has a ZModem file transfer in progress.</p>"));
         return;
     }
 
     QString zmodem = QStandardPaths::findExecutable(QStringLiteral("sz"));
     if (zmodem.isEmpty()) {
+        zmodem = QStandardPaths::findExecutable(QStringLiteral("lrzsz-sz"));
+    }
+    if (zmodem.isEmpty()) {
         zmodem = QStandardPaths::findExecutable(QStringLiteral("lsz"));
     }
     if (zmodem.isEmpty()) {
-        KMessageBox::sorry(view(),
+        KMessageBox::error(view(),
                            i18n("<p>No suitable ZModem software was found on this system.</p>"
                                 "<p>You may wish to install the 'rzsz' or 'lrzsz' package.</p>"));
         return;
     }
 
-    QStringList files = QFileDialog::getOpenFileNames(view(),
-                        i18n("Select Files for ZModem Upload"),
-                        QDir::homePath());
+    QStringList files = QFileDialog::getOpenFileNames(view(), i18n("Select Files for ZModem Upload"), QDir::homePath());
     if (!files.isEmpty()) {
         session()->startZModem(zmodem, QString(), files);
     }
@@ -1916,3 +2213,21 @@ bool SessionController::isValid() const
 {
     return _sessionDisplayConnection->isValid();
 }
+
+void SessionController::setVisible(QString name, bool visible)
+{
+    /* For certain user profiles, testTerminalInterface crashes
+        in QAction::setVisible() without this check.
+    */
+    if (!actionCollection()->action(name)) {
+        return;
+    }
+    actionCollection()->action(name)->setVisible(visible);
+}
+
+KSelectAction *SessionController::copyInputActions()
+{
+    return _copyInputActions;
+}
+
+#include "moc_SessionController.cpp"

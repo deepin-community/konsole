@@ -8,30 +8,36 @@
 #include "MainWindow.h"
 
 // Qt
-#include <QMouseEvent>
 #include <QMenu>
 #include <QMenuBar>
-#include <QStatusBar>
+#include <QMouseEvent>
+#include <QScreen>
+#include <QWindow>
 
 // KDE
 #include <KAcceleratorManager>
 #include <KActionCollection>
 #include <KActionMenu>
+#include <KColorSchemeManager>
+#include <KColorSchemeMenu>
+#include <KCrash>
+#include <KHamburgerMenu>
 #include <KIconUtils>
-#include <KShortcutsDialog>
 #include <KLocalizedString>
-#include <KWindowEffects>
-
-
 #include <KMessageBox>
+#include <KNotifyConfigWidget>
+#include <KShortcutsDialog>
 #include <KStandardAction>
 #include <KStandardGuiItem>
+#include <KToolBar>
+#include <KWindowConfig>
+#include <KWindowEffects>
 #include <KWindowSystem>
 #include <KXMLGUIFactory>
-#include <KNotifyConfigWidget>
 
-#include <kio_version.h>
-#include <kwindowsystem_version.h>
+#if WITH_X11
+#include <KX11Extras>
+#endif
 
 // Konsole
 #include "BookmarkHandler.h"
@@ -48,6 +54,7 @@
 
 #include "settings/ConfigurationDialog.h"
 #include "settings/GeneralSettings.h"
+#include "settings/MemorySettings.h"
 #include "settings/ProfileSettings.h"
 #include "settings/TabBarSettings.h"
 #include "settings/TemporaryFilesSettings.h"
@@ -60,51 +67,18 @@
 
 using namespace Konsole;
 
-MainWindow::MainWindow() :
-    KXmlGuiWindow(),
-    _viewManager(nullptr),
-    _bookmarkHandler(nullptr),
-    _toggleMenuBarAction(nullptr),
-    _newTabMenuAction(nullptr),
-    _pluggedController(nullptr),
-    _menuBarInitialVisibility(true)
+MainWindow::MainWindow()
+    : KXmlGuiWindow()
+    , _viewManager(nullptr)
+    , _bookmarkHandler(nullptr)
+    , _toggleMenuBarAction(nullptr)
+    , _newTabMenuAction(nullptr)
+    , _pluggedController(nullptr)
 {
-    KSharedConfigPtr konsoleConfig = KSharedConfig::openConfig(QStringLiteral("konsolerc"));
-    KConfigGroup cg = konsoleConfig->group(QStringLiteral("MainWindow"));
-    const bool isGroup = cg.exists();
-    if (isGroup) {
-        const QString stateConfig = cg.readEntry(QStringLiteral("State"));
-
-        // If "stateConfig" is empty then this is the very first run,
-        // i.e. no konsolerc file in $HOME
-        _isSavedUiState = !stateConfig.isEmpty();
-    }
-
-    if (isGroup && !KonsoleSettings::saveGeometryOnExit()) {
-        // If we are not using the global Konsole save geometry on exit,
-        // remove all geometry data from [MainWindow] in Konsolerc, so KWin will
-        // manage it directly
-        QMap<QString, QString> configEntries = cg.entryMap();
-        QMapIterator<QString, QString> i(configEntries);
-
-        while (i.hasNext()) {
-            i.next();
-// After https://bugs.kde.org/show_bug.cgi?id=415150 was fixed in 5.74,
-// the config file keys changed
-#if KIO_VERSION < QT_VERSION_CHECK(5, 75, 0)
-            if (i.key().startsWith(QLatin1String("Width"))
-                || i.key().startsWith(QLatin1String("Height"))
-#else
-            if (i.key().contains(QLatin1String(" Width"))
-                || i.key().contains(QLatin1String(" Height"))
-                || i.key().contains(QLatin1String(" XPosition"))
-                || i.key().contains(QLatin1String(" YPosition"))
-#endif
-            ) {
-                cg.deleteEntry(i.key());
-            }
-        }
-    }
+    // Set the WA_NativeWindow attribute to force the creation of the QWindow.
+    // Without this QWidget::windowHandle() returns 0.
+    // See https://phabricator.kde.org/D23108
+    setAttribute(Qt::WA_NativeWindow);
 
     updateUseTransparency();
 
@@ -114,23 +88,16 @@ MainWindow::MainWindow() :
     // create view manager
     _viewManager = new ViewManager(this, actionCollection());
     connect(_viewManager, &Konsole::ViewManager::empty, this, &QWidget::close);
-    connect(_viewManager, &Konsole::ViewManager::activeViewChanged, this,
-            &Konsole::MainWindow::activeViewChanged);
-    connect(_viewManager, &Konsole::ViewManager::unplugController, this,
-            &Konsole::MainWindow::disconnectController);
-    connect(_viewManager, &Konsole::ViewManager::viewPropertiesChanged,
-            bookmarkHandler(), &Konsole::BookmarkHandler::setViews);
-    connect(_viewManager, &Konsole::ViewManager::blurSettingChanged,
-            this, &Konsole::MainWindow::setBlur);
+    connect(_viewManager, &Konsole::ViewManager::activeViewChanged, this, &Konsole::MainWindow::activeViewChanged);
+    connect(_viewManager, &Konsole::ViewManager::unplugController, this, &Konsole::MainWindow::disconnectController);
+    connect(_viewManager, &Konsole::ViewManager::viewPropertiesChanged, bookmarkHandler(), &Konsole::BookmarkHandler::setViews);
+    connect(_viewManager, &Konsole::ViewManager::blurSettingChanged, this, &Konsole::MainWindow::setBlur);
 
-    connect(_viewManager, &Konsole::ViewManager::updateWindowIcon, this,
-            &Konsole::MainWindow::updateWindowIcon);
-    connect(_viewManager, &Konsole::ViewManager::newViewWithProfileRequest,
-            this, &Konsole::MainWindow::newFromProfile);
-    connect(_viewManager, &Konsole::ViewManager::newViewRequest,
-            this, &Konsole::MainWindow::newTab);
-    connect(_viewManager, &Konsole::ViewManager::terminalsDetached, this,
-            &Konsole::MainWindow::terminalsDetached);
+    connect(_viewManager, &Konsole::ViewManager::updateWindowIcon, this, &Konsole::MainWindow::updateWindowIcon);
+    connect(_viewManager, &Konsole::ViewManager::newViewWithProfileRequest, this, &Konsole::MainWindow::newFromProfile);
+    connect(_viewManager, &Konsole::ViewManager::newViewRequest, this, &Konsole::MainWindow::newTab);
+    connect(_viewManager, &Konsole::ViewManager::terminalsDetached, this, &Konsole::MainWindow::terminalsDetached);
+    connect(_viewManager, &Konsole::ViewManager::activationRequest, this, &Konsole::MainWindow::activationRequest);
 
     setCentralWidget(_viewManager->widget());
 
@@ -144,6 +111,12 @@ MainWindow::MainWindow() :
     // The "Create" flag will make it call createGUI()
     setupGUI(guiOpts, xmlFile);
 
+    // Hamburger menu for when the menubar is hidden
+    _hamburgerMenu = KStandardAction::hamburgerMenu(nullptr, nullptr, actionCollection());
+    _hamburgerMenu->setShowMenuBarAction(_toggleMenuBarAction);
+    _hamburgerMenu->setMenuBar(menuBar());
+    connect(_hamburgerMenu, &KHamburgerMenu::aboutToShowMenu, this, &MainWindow::updateHamburgerMenu);
+
     // remember the original menu accelerators for later use
     rememberMenuAccelerators();
 
@@ -155,14 +128,20 @@ MainWindow::MainWindow() :
 
     // this must come at the end
     applyKonsoleSettings();
-    connect(KonsoleSettings::self(), &Konsole::KonsoleSettings::configChanged, this,
-            &Konsole::MainWindow::applyKonsoleSettings);
+    connect(KonsoleSettings::self(), &Konsole::KonsoleSettings::configChanged, this, &Konsole::MainWindow::applyKonsoleSettings);
 
+    KCrash::initialize();
+}
 
-    // KXMLGui is making the status bar always visible, we need to fix in a proper way.
-    if (statusBar() != nullptr) {
-        statusBar()->installEventFilter(this);
+bool MainWindow::wasWindowGeometrySaved() const
+{
+    KSharedConfigPtr konsoleConfig = KSharedConfig::openStateConfig();
+    KConfigGroup cg = konsoleConfig->group(QStringLiteral("MainWindow"));
+    if (!cg.exists()) { // First run, no existing konsolerc?
+        return false;
     }
+
+    return KWindowConfig::hasSavedWindowSize(cg) || KWindowConfig::hasSavedWindowPosition(cg);
 }
 
 void MainWindow::updateUseTransparency()
@@ -171,11 +150,24 @@ void MainWindow::updateUseTransparency()
         return;
     }
 
-    bool useTranslucency = KWindowSystem::compositingActive();
+    bool useTranslucency = WindowSystemInfo::compositingActive();
 
     setAttribute(Qt::WA_TranslucentBackground, useTranslucency);
     setAttribute(Qt::WA_NoSystemBackground, false);
     WindowSystemInfo::HAVE_TRANSPARENCY = useTranslucency;
+}
+
+void MainWindow::activationRequest(const QString &xdgActivationToken)
+{
+    KWindowSystem::setCurrentXdgActivationToken(xdgActivationToken);
+
+    if (KWindowSystem::isPlatformX11()) {
+#if WITH_X11
+        KX11Extras::forceActiveWindow(winId());
+#endif
+    } else {
+        KWindowSystem::activateWindow(windowHandle());
+    }
 }
 
 void MainWindow::rememberMenuAccelerators()
@@ -219,6 +211,12 @@ void MainWindow::correctStandardShortcuts()
     if (helpAction != nullptr) {
         actionCollection()->setDefaultShortcut(helpAction, QKeySequence());
     }
+
+    // replace F10 shortcut for main menu to pass F10 key to the console application
+    QAction *openMenu = actionCollection()->action(QStringLiteral("hamburger_menu"));
+    if (openMenu != nullptr) {
+        actionCollection()->setDefaultShortcut(openMenu, QKeySequence(Qt::SHIFT | Qt::Key_F10));
+    }
 }
 
 ViewManager *MainWindow::viewManager() const
@@ -228,12 +226,9 @@ ViewManager *MainWindow::viewManager() const
 
 void MainWindow::disconnectController(SessionController *controller)
 {
-    disconnect(controller, &Konsole::SessionController::titleChanged,
-               this, &Konsole::MainWindow::activeViewTitleChanged);
-    disconnect(controller, &Konsole::SessionController::rawTitleChanged,
-               this, &Konsole::MainWindow::updateWindowCaption);
-    disconnect(controller, &Konsole::SessionController::iconChanged,
-               this, &Konsole::MainWindow::updateWindowIcon);
+    disconnect(controller, &Konsole::SessionController::titleChanged, this, &Konsole::MainWindow::activeViewTitleChanged);
+    disconnect(controller, &Konsole::SessionController::rawTitleChanged, this, &Konsole::MainWindow::updateWindowCaption);
+    disconnect(controller, &Konsole::SessionController::iconChanged, this, &Konsole::MainWindow::updateWindowIcon);
 
     if (auto view = controller->view()) {
         view->removeEventFilter(this);
@@ -257,11 +252,14 @@ void MainWindow::activeViewChanged(SessionController *controller)
     if (!SessionManager::instance()->sessionProfile(controller->session())) {
         return;
     }
+
+    // add hamburger menu to controller
+    controller->actionCollection()->addActions({_hamburgerMenu});
+
     // associate bookmark menu with current session
     bookmarkHandler()->setActiveView(controller);
     disconnect(bookmarkHandler(), &Konsole::BookmarkHandler::openUrl, nullptr, nullptr);
-    connect(bookmarkHandler(), &Konsole::BookmarkHandler::openUrl, controller,
-            &Konsole::SessionController::openUrl);
+    connect(bookmarkHandler(), &Konsole::BookmarkHandler::openUrl, controller, &Konsole::SessionController::openUrl);
 
     if (!_pluggedController.isNull()) {
         disconnectController(_pluggedController);
@@ -274,12 +272,14 @@ void MainWindow::activeViewChanged(SessionController *controller)
     setBlur(ViewManager::profileHasBlurEnabled(SessionManager::instance()->sessionProfile(_pluggedController->session())));
 
     // listen for title changes from the current session
-    connect(controller, &Konsole::SessionController::titleChanged, this,
-            &Konsole::MainWindow::activeViewTitleChanged);
-    connect(controller, &Konsole::SessionController::rawTitleChanged, this,
-            &Konsole::MainWindow::updateWindowCaption);
-    connect(controller, &Konsole::SessionController::iconChanged, this,
-            &Konsole::MainWindow::updateWindowIcon);
+    connect(controller, &Konsole::SessionController::titleChanged, this, &Konsole::MainWindow::activeViewTitleChanged);
+    connect(controller, &Konsole::SessionController::rawTitleChanged, this, &Konsole::MainWindow::updateWindowCaption);
+    connect(controller, &Konsole::SessionController::iconChanged, this, &Konsole::MainWindow::updateWindowIcon);
+
+    // to prevent shortcuts conflict
+    if (auto hamburgerMenu = _hamburgerMenu->menu()) {
+        hamburgerMenu->clear();
+    }
 
     controller->setShowMenuAction(_toggleMenuBarAction);
     guiFactory()->addClient(controller);
@@ -289,6 +289,10 @@ void MainWindow::activeViewChanged(SessionController *controller)
 
     // Update window icon to newly activated session's icon
     updateWindowIcon();
+
+    for (IKonsolePlugin *plugin : _plugins) {
+        plugin->activeViewChanged(controller, this);
+    }
 }
 
 void MainWindow::activeViewTitleChanged(ViewProperties *properties)
@@ -332,16 +336,15 @@ void MainWindow::setupActions()
     KActionCollection *collection = actionCollection();
 
     // File Menu
-    _newTabMenuAction = new KActionMenu(QIcon::fromTheme(QStringLiteral("tab-new")),
-                                        i18nc("@action:inmenu", "&New Tab"), collection);
-    collection->setDefaultShortcut(_newTabMenuAction, Konsole::ACCEL | Qt::SHIFT | Qt::Key_T);
+    _newTabMenuAction = new KActionMenu(QIcon::fromTheme(QStringLiteral("tab-new")), i18nc("@action:inmenu", "&New Tab"), collection);
+    collection->setDefaultShortcut(_newTabMenuAction, Konsole::ACCEL | Qt::Key_T);
     collection->setShortcutsConfigurable(_newTabMenuAction, true);
     _newTabMenuAction->setAutoRepeat(false);
     connect(_newTabMenuAction, &KActionMenu::triggered, this, &MainWindow::newTab);
     collection->addAction(QStringLiteral("new-tab"), _newTabMenuAction);
     collection->setShortcutsConfigurable(_newTabMenuAction, true);
 
-    QAction* menuAction = collection->addAction(QStringLiteral("clone-tab"));
+    QAction *menuAction = collection->addAction(QStringLiteral("clone-tab"));
     menuAction->setIcon(QIcon::fromTheme(QStringLiteral("tab-duplicate")));
     menuAction->setText(i18nc("@action:inmenu", "&Clone Tab"));
     collection->setDefaultShortcut(menuAction, QKeySequence());
@@ -351,26 +354,46 @@ void MainWindow::setupActions()
     menuAction = collection->addAction(QStringLiteral("new-window"));
     menuAction->setIcon(QIcon::fromTheme(QStringLiteral("window-new")));
     menuAction->setText(i18nc("@action:inmenu", "New &Window"));
-    collection->setDefaultShortcut(menuAction, Konsole::ACCEL | Qt::SHIFT | Qt::Key_N);
+    collection->setDefaultShortcut(menuAction, Konsole::ACCEL | Qt::Key_N);
     menuAction->setAutoRepeat(false);
     connect(menuAction, &QAction::triggered, this, &Konsole::MainWindow::newWindow);
 
     menuAction = collection->addAction(QStringLiteral("close-window"));
     menuAction->setIcon(QIcon::fromTheme(QStringLiteral("window-close")));
     menuAction->setText(i18nc("@action:inmenu", "Close Window"));
-    collection->setDefaultShortcut(menuAction, Konsole::ACCEL | Qt::SHIFT | Qt::Key_Q);
+    collection->setDefaultShortcut(menuAction, Konsole::ACCEL | Qt::Key_Q);
     connect(menuAction, &QAction::triggered, this, &Konsole::MainWindow::close);
 
     // Bookmark Menu
     KActionMenu *bookmarkMenu = new KActionMenu(i18nc("@title:menu", "&Bookmarks"), collection);
+    bookmarkMenu->setPopupMode(QToolButton::InstantPopup); // Don't require press+hold
     _bookmarkHandler = new BookmarkHandler(collection, bookmarkMenu->menu(), true, this);
     collection->addAction(QStringLiteral("bookmark"), bookmarkMenu);
-    connect(_bookmarkHandler, &Konsole::BookmarkHandler::openUrls, this,
-            &Konsole::MainWindow::openUrls);
+    connect(_bookmarkHandler, &Konsole::BookmarkHandler::openUrls, this, &Konsole::MainWindow::openUrls);
 
     // Settings Menu
     _toggleMenuBarAction = KStandardAction::showMenubar(menuBar(), &QMenuBar::setVisible, collection);
-    collection->setDefaultShortcut(_toggleMenuBarAction, Konsole::ACCEL | Qt::SHIFT | Qt::Key_M);
+    collection->setDefaultShortcut(_toggleMenuBarAction, Konsole::ACCEL | Qt::Key_M);
+    connect(_toggleMenuBarAction, &QAction::triggered, [=] {
+        // Remove menubar icons set for the hamburger menu, so they don't override
+        // the text when they appear in the in-window menubar
+        collection->action(QStringLiteral("bookmark"))->setIcon(QIcon());
+        static_cast<QMenu *>(factory()->container(QStringLiteral("plugins"), this))->setIcon(QIcon());
+    });
+
+    // Set up themes
+#if KCOLORSCHEME_VERSION < QT_VERSION_CHECK(6, 6, 0)
+    auto *manager = new KColorSchemeManager(actionCollection());
+#else
+    auto *manager = KColorSchemeManager::instance();
+#endif
+    manager->setAutosaveChanges(true);
+    KActionMenu *selectionMenu = KColorSchemeMenu::createMenu(manager, this);
+    auto winColorSchemeMenu = new QAction(this);
+    winColorSchemeMenu->setMenu(selectionMenu->menu());
+    winColorSchemeMenu->menu()->setIcon(QIcon::fromTheme(QStringLiteral("preferences-desktop-color")));
+    winColorSchemeMenu->menu()->setTitle(i18n("&Window Color Scheme"));
+    actionCollection()->addAction(QStringLiteral("window-colorscheme-menu"), winColorSchemeMenu);
 
     // Full Screen
     menuAction = KStandardAction::fullScreen(this, &MainWindow::viewFullScreen, this, collection);
@@ -388,22 +411,95 @@ void MainWindow::setupActions()
     // Set up an shortcut-only action for activating menu bar.
     menuAction = collection->addAction(QStringLiteral("activate-menu"));
     menuAction->setText(i18nc("@item", "Activate Menu"));
-    collection->setDefaultShortcut(menuAction, Konsole::ACCEL | Qt::SHIFT | Qt::Key_F10);
+    collection->setDefaultShortcut(menuAction, Konsole::ACCEL | Qt::Key_F10);
     connect(menuAction, &QAction::triggered, this, &Konsole::MainWindow::activateMenuBar);
 
     auto action = collection->addAction(QStringLiteral("save-layout"));
     action->setEnabled(true);
-    action->setText(i18nc("@action:inmenu", "Save tab layout to file"));
+    action->setText(i18nc("@action:inmenu", "Save Tab Layout..."));
     connect(action, &QAction::triggered, this, [this]() {
-        if (viewManager()) { viewManager()->saveLayoutFile(); }
+        if (viewManager()) {
+            viewManager()->saveLayoutFile();
+        }
     });
 
     action = collection->addAction(QStringLiteral("load-layout"));
     action->setEnabled(true);
-    action->setText(i18nc("@action:inmenu", "Load tab layout from file"));
+    action->setText(i18nc("@action:inmenu", "Load Tab Layout..."));
     connect(action, &QAction::triggered, this, [this]() {
-        if (viewManager()) { viewManager()->loadLayoutFile(); }
+        if (viewManager()) {
+            viewManager()->loadLayoutFile();
+        }
     });
+}
+
+void MainWindow::updateHamburgerMenu()
+{
+    KActionCollection *collection = actionCollection();
+    KActionCollection *controllerCollection = _pluggedController->actionCollection();
+
+    QMenu *menu = _hamburgerMenu->menu();
+    if (!menu) {
+        menu = new QMenu(widget());
+        _hamburgerMenu->setMenu(menu);
+    } else {
+        menu->clear();
+    }
+
+    menu->addAction(collection->action(QStringLiteral("new-window")));
+    menu->addAction(collection->action(QStringLiteral("new-tab")));
+    menu->addAction(controllerCollection->action(QStringLiteral("file_save_as")));
+
+    menu->addSeparator();
+
+    menu->addAction(controllerCollection->action(QStringLiteral("edit_copy")));
+    menu->addAction(controllerCollection->action(QStringLiteral("edit_paste")));
+    menu->addAction(controllerCollection->action(QStringLiteral("edit_find")));
+
+    menu->addSeparator();
+
+    menu->addAction(collection->action(KStandardAction::name(KStandardAction::FullScreen)));
+    menu->addAction(collection->action(QStringLiteral("split-view")));
+    menu->addAction(controllerCollection->action(QStringLiteral("clear-history-and-reset")));
+    menu->addAction(controllerCollection->action(QStringLiteral("enlarge-font")));
+    menu->addAction(controllerCollection->action(QStringLiteral("reset-font-size")));
+    menu->addAction(controllerCollection->action(QStringLiteral("shrink-font")));
+
+    menu->addSeparator();
+
+    menu->addAction(controllerCollection->action(QStringLiteral("edit-current-profile")));
+    menu->addAction(controllerCollection->action(QStringLiteral("switch-profile")));
+
+    menu->addSeparator();
+
+    auto monitorMenu =
+        menu->addMenu(QIcon::fromTheme(QStringLiteral("visibility")), static_cast<QMenu *>(factory()->container(QStringLiteral("view"), nullptr))->title());
+    monitorMenu->addAction(controllerCollection->action(QStringLiteral("monitor-silence")));
+    monitorMenu->addAction(controllerCollection->action(QStringLiteral("monitor-activity")));
+    monitorMenu->addAction(controllerCollection->action(QStringLiteral("monitor-process-finish")));
+    menu->addMenu(monitorMenu);
+    _hamburgerMenu->hideActionsOf(monitorMenu);
+
+    auto bookmarkMenu = collection->action(QStringLiteral("bookmark"));
+    bookmarkMenu->setIcon(QIcon::fromTheme(QStringLiteral("bookmarks"))); // Icon will be removed again when the menu bar is enabled.
+    menu->addAction(bookmarkMenu);
+
+    auto pluginsMenu = static_cast<QMenu *>(factory()->container(QStringLiteral("plugins"), this));
+    pluginsMenu->setIcon(QIcon::fromTheme(QStringLiteral("plugins"))); // Icon will be removed again when the menu bar is enabled.
+    menu->addMenu(pluginsMenu);
+
+    auto configureMenu =
+        menu->addMenu(QIcon::fromTheme(QStringLiteral("configure")), static_cast<QMenu *>(factory()->container(QStringLiteral("settings"), nullptr))->title());
+    configureMenu->addAction(toolBarMenuAction());
+    configureMenu->addSeparator();
+    configureMenu->addAction(collection->action(KStandardAction::name(KStandardAction::SwitchApplicationLanguage)));
+    configureMenu->addAction(collection->action(KStandardAction::name(KStandardAction::KeyBindings)));
+    configureMenu->addAction(collection->action(KStandardAction::name(KStandardAction::ConfigureToolbars)));
+    configureMenu->addAction(collection->action(KStandardAction::name(KStandardAction::ConfigureNotifications)));
+    configureMenu->addAction(collection->action(KStandardAction::name(KStandardAction::Preferences)));
+    _hamburgerMenu->hideActionsOf(configureMenu);
+
+    _hamburgerMenu->hideActionsOf(toolBar());
 }
 
 void MainWindow::viewFullScreen(bool fullScreen)
@@ -413,6 +509,18 @@ void MainWindow::viewFullScreen(bool fullScreen)
     } else {
         setWindowState(windowState() & ~Qt::WindowFullScreen);
     }
+}
+
+void MainWindow::applyMainWindowSettings(const KConfigGroup &config)
+{
+    KMainWindow::applyMainWindowSettings(config);
+
+    // Override the menubar state from the config file
+    if (_windowArgsMenuBarVisible.enabled) {
+        menuBar()->setVisible(_windowArgsMenuBarVisible.showMenuBar);
+    }
+
+    _toggleMenuBarAction->setChecked(menuBar()->isVisibleTo(this));
 }
 
 BookmarkHandler *MainWindow::bookmarkHandler() const
@@ -430,47 +538,24 @@ void MainWindow::setProfileList(ProfileList *list)
 
 void MainWindow::profileListChanged(const QList<QAction *> &sessionActions)
 {
-    // If only 1 profile is to be shown in the menu, only display
-    // it if it is the non-default profile.
-    if (sessionActions.size() > 2) {
-        // Update the 'New Tab' KActionMenu
-        if (_newTabMenuAction->menu() != nullptr) {
-            _newTabMenuAction->menu()->clear();
-        } else {
-            _newTabMenuAction->setMenu(new QMenu());
-        }
-        for (QAction *sessionAction : sessionActions) {
-            _newTabMenuAction->menu()->addAction(sessionAction);
+    // Update the 'New Tab' KActionMenu
+    _newTabMenuAction->menu()->clear();
+    for (QAction *sessionAction : sessionActions) {
+        _newTabMenuAction->menu()->addAction(sessionAction);
 
-            auto setActionFontBold = [sessionAction](bool isBold) {
-                QFont actionFont = sessionAction->font();
-                actionFont.setBold(isBold);
-                sessionAction->setFont(actionFont);
-            };
+        auto setActionFontBold = [sessionAction](bool isBold) {
+            QFont actionFont = sessionAction->font();
+            actionFont.setBold(isBold);
+            sessionAction->setFont(actionFont);
+        };
 
-            Profile::Ptr profile = ProfileManager::instance()->defaultProfile();
-            if (profile && profile->name() == sessionAction->text().remove(QLatin1Char('&'))) {
-                QIcon icon = KIconUtils::addOverlay(QIcon::fromTheme(profile->icon()), QIcon::fromTheme(QStringLiteral("emblem-favorite")), Qt::BottomRightCorner);
-                sessionAction->setIcon(icon);
-                setActionFontBold(true);
-            } else {
-                setActionFontBold(false);
-            }
-        }
-    } else {
-        if (_newTabMenuAction->menu() != nullptr) {
-            _newTabMenuAction->menu()->clear();
-        } else {
-            _newTabMenuAction->setMenu(new QMenu());
-        }
         Profile::Ptr profile = ProfileManager::instance()->defaultProfile();
-
-        // NOTE: Compare names w/o any '&'
-        if (sessionActions.size() == 2
-            && sessionActions[1]->text().remove(QLatin1Char('&')) != profile->name()) {
-            _newTabMenuAction->menu()->addAction(sessionActions[1]);
+        if (profile && profile->name() == sessionAction->text().remove(QLatin1Char('&'))) {
+            QIcon icon = KIconUtils::addOverlay(QIcon::fromTheme(profile->icon()), QIcon::fromTheme(QStringLiteral("emblem-favorite")), Qt::BottomRightCorner);
+            sessionAction->setIcon(icon);
+            setActionFontBold(true);
         } else {
-            _newTabMenuAction->menu()->deleteLater();
+            setActionFontBold(false);
         }
     }
 }
@@ -507,11 +592,17 @@ void MainWindow::newTab()
     createSession(defaultProfile, activeSessionDir());
 }
 
+void MainWindow::setPluginsActions(const QList<QAction *> &actions)
+{
+    _pluginsActions = actions;
+    unplugActionList(QStringLiteral("plugin-submenu"));
+    plugActionList(QStringLiteral("plugin-submenu"), _pluginsActions);
+}
+
 void MainWindow::addPlugin(IKonsolePlugin *plugin)
 {
-    _plugins.append(plugin);
-    connect(_viewManager, &Konsole::ViewManager::activeViewChanged, plugin,
-        &IKonsolePlugin::activeViewChanged);
+    Q_ASSERT(std::find(_plugins.cbegin(), _plugins.cend(), plugin) == _plugins.cend());
+    _plugins.push_back(plugin);
 }
 
 void MainWindow::cloneTab()
@@ -601,8 +692,8 @@ bool MainWindow::queryClose()
     // Check what processes are running, excluding the shell
     QStringList processesRunning;
     // Need to make a local copy so the begin() and end() point to the same QList
-    const QList<Session*> sessionList = _viewManager->sessions();
-    const QSet<Session*> uniqueSessions(sessionList.begin(), sessionList.end());
+    const QList<Session *> sessionList = _viewManager->sessions();
+    const QSet<Session *> uniqueSessions(sessionList.begin(), sessionList.end());
 
     for (Session *session : uniqueSessions) {
         if ((session == nullptr) || !session->isForegroundProcessActive()) {
@@ -632,76 +723,66 @@ bool MainWindow::queryClose()
     // NOTE: Some, if not all, of the below KWindowSystem calls are only
     //       implemented under x11 (KDE4.8 kdelibs/kdeui/windowmanagement).
 
+#if WITH_X11
     // make sure the window is shown on current desktop and is not minimized
-    KWindowSystem::setOnDesktop(winId(), KWindowSystem::currentDesktop());
-    if (isMinimized()) {
-        KWindowSystem::unminimizeWindow(winId());
-    }
+    KX11Extras::setOnDesktop(winId(), KX11Extras::currentDesktop());
+#endif
     int result;
 
     if (!processesRunning.isEmpty()) {
         if (openTabs == 1) {
-            result = KMessageBox::warningYesNoList(this,
-                                                         i18ncp("@info",
-                                                                "There is a process running in this window. "
-                                                                "Do you still want to quit?",
-                                                                "There are %1 processes running in this window. "
-                                                                "Do you still want to quit?",
-                                                                processesRunning.count()),
-                                                         processesRunning,
-                                                         i18nc("@title", "Confirm Close"),
-                                                         KGuiItem(i18nc("@action:button",
-                                                                        "Close &Window"),
-                                                                  QStringLiteral("window-close")),
-                                                         KStandardGuiItem::cancel(),
-                                                         // don't ask again name is wrong but I can't update.
-                                                         // this is not about tabs anymore. it's about empty tabs *or* splits.
-                                                         QStringLiteral("CloseAllTabs"));
-            if (result == KMessageBox::No) // No is equal to cancel closing
+            result = KMessageBox::warningTwoActionsList(this,
+                                                        i18ncp("@info",
+                                                               "There is a process running in this window. "
+                                                               "Do you still want to quit?",
+                                                               "There are %1 processes running in this window. "
+                                                               "Do you still want to quit?",
+                                                               processesRunning.count()),
+                                                        processesRunning,
+                                                        i18nc("@title", "Confirm Close"),
+                                                        KGuiItem(i18nc("@action:button", "Close &Window"), QStringLiteral("window-close")),
+                                                        KStandardGuiItem::cancel(),
+                                                        // don't ask again name is wrong but I can't update.
+                                                        // this is not about tabs anymore. it's about empty tabs *or* splits.
+                                                        QStringLiteral("CloseAllTabs"));
+            if (result == KMessageBox::SecondaryAction) // SecondaryAction is equal to cancel closing
                 result = KMessageBox::Cancel;
         } else {
-            result = KMessageBox::warningYesNoCancelList(this,
-                                                         i18ncp("@info",
-                                                                "There is a process running in this window. "
-                                                                "Do you still want to quit?",
-                                                                "There are %1 processes running in this window. "
-                                                                "Do you still want to quit?",
-                                                                processesRunning.count()),
-                                                         processesRunning,
-                                                         i18nc("@title", "Confirm Close"),
-                                                         KGuiItem(i18nc("@action:button",
-                                                                        "Close &Window"),
-                                                                  QStringLiteral("window-close")),
-                                                         KGuiItem(i18nc("@action:button",
-                                                                        "Close Current &Tab"),
-                                                                  QStringLiteral("tab-close")),
-                                                         KStandardGuiItem::cancel(),
-                                                         // don't ask again name is wrong but I can't update.
-                                                         // this is not about tabs anymore. it's about empty tabs *or* splits.
-                                                         QStringLiteral("CloseAllTabs"));
+            result = KMessageBox::warningTwoActionsCancelList(this,
+                                                              i18ncp("@info",
+                                                                     "There is a process running in this window. "
+                                                                     "Do you still want to quit?",
+                                                                     "There are %1 processes running in this window. "
+                                                                     "Do you still want to quit?",
+                                                                     processesRunning.count()),
+                                                              processesRunning,
+                                                              i18nc("@title", "Confirm Close"),
+                                                              KGuiItem(i18nc("@action:button", "Close &Window"), QStringLiteral("window-close")),
+                                                              KGuiItem(i18nc("@action:button", "Close Current &Tab"), QStringLiteral("tab-close")),
+                                                              KStandardGuiItem::cancel(),
+                                                              // don't ask again name is wrong but I can't update.
+                                                              // this is not about tabs anymore. it's about empty tabs *or* splits.
+                                                              QStringLiteral("CloseAllTabs"));
         }
     } else {
-        result = KMessageBox::warningYesNoCancel(this,
-                                                 i18nc("@info",
-                                                       "There are %1 open terminals in this window. "
-                                                       "Do you still want to quit?",
-                                                       openTabs),
-                                                 i18nc("@title", "Confirm Close"),
-                                                 KGuiItem(i18nc("@action:button", "Close &Window"),
-                                                          QStringLiteral("window-close")),
-                                                 KGuiItem(i18nc("@action:button",
-                                                                "Close Current &Tab"),
-                                                          QStringLiteral("tab-close")),
-                                                 KStandardGuiItem::cancel(),
-                                                 // don't ask again name is wrong but I can't update.
-                                                 // this is not about tabs anymore. it's about empty tabs *or* splits.
-                                                 QStringLiteral("CloseAllEmptyTabs"));
+        result = KMessageBox::warningTwoActionsCancel(this,
+                                                      i18nc("@info",
+                                                            "There are %1 open terminals in this window. "
+                                                            "Do you still want to quit?",
+                                                            openTabs),
+                                                      i18nc("@title", "Confirm Close"),
+                                                      KGuiItem(i18nc("@action:button", "Close &Window"), QStringLiteral("window-close")),
+                                                      KGuiItem(i18nc("@action:button", "Close Current &Tab"), QStringLiteral("tab-close")),
+                                                      KStandardGuiItem::cancel(),
+                                                      // don't ask again name is wrong but I can't update.
+                                                      // this is not about tabs anymore. it's about empty tabs *or* splits.
+                                                      QStringLiteral("CloseAllEmptyTabs"));
     }
 
     switch (result) {
-    case KMessageBox::Yes:
+    case KMessageBox::PrimaryAction:
         return true;
-    case KMessageBox::No:
+    case KMessageBox::SecondaryAction:
         if ((!_pluggedController.isNull()) && (!_pluggedController->session().isNull())) {
             if (!(_pluggedController->session()->closeInNormalWay())) {
                 if (_pluggedController->confirmForceClose()) {
@@ -749,8 +830,7 @@ void MainWindow::syncActiveShortcuts(KActionCollection *dest, const KActionColle
 
 void MainWindow::showShortcutsDialog()
 {
-    KShortcutsDialog dialog(KShortcutsEditor::AllActions,
-                            KShortcutsEditor::LetterShortcutsDisallowed, this);
+    KShortcutsDialog dialog(KShortcutsEditor::AllActions, KShortcutsEditor::LetterShortcutsDisallowed, this);
 
     // add actions from this window and the current session controller
     const QList<KXMLGUIClient *> clientsList = guiFactory()->clients();
@@ -816,13 +896,22 @@ void MainWindow::showSettingsDialog(const bool showProfilePage)
     generalPage->setIcon(QIcon::fromTheme(QStringLiteral("utilities-terminal")));
     confDialog->addPage(generalPage, true);
 
-    auto *profilePage = new KPageWidgetItem(new ProfileSettings(confDialog), profilePageName);
-    profilePage->setIcon(QIcon::fromTheme(QStringLiteral("preferences-system-profiles")));
+    auto *profileSettings = new ProfileSettings(confDialog);
+    auto *profilePage = new KPageWidgetItem(profileSettings, profilePageName);
+    profilePage->setIcon(QIcon::fromTheme(QStringLiteral("preferences-desktop-theme")));
     confDialog->addPage(profilePage, true);
+    connect(confDialog, &QDialog::accepted, profileSettings, &ProfileSettings::slotAccepted);
+
+#if defined(Q_OS_LINUX)
+    const QString memoryPageName = i18nc("@title Preferences page name", "Memory");
+    auto memoryPage = new KPageWidgetItem(new MemorySettings(confDialog), memoryPageName);
+    memoryPage->setIcon(QIcon::fromTheme(QStringLiteral("memory")));
+    confDialog->addPage(memoryPage, true);
+#endif
 
     const QString tabBarPageName = i18nc("@title Preferences page name", "Tab Bar / Splitters");
     auto tabBarPage = new KPageWidgetItem(new TabBarSettings(confDialog), tabBarPageName);
-    tabBarPage->setIcon(QIcon::fromTheme(QStringLiteral("system-run")));
+    tabBarPage->setIcon(QIcon::fromTheme(QStringLiteral("preferences-tabs")));
     confDialog->addPage(tabBarPage, true);
 
     const QString temporaryFilesPageName = i18nc("@title Preferences page name", "Temporary Files");
@@ -844,7 +933,6 @@ void MainWindow::showSettingsDialog(const bool showProfilePage)
 
 void MainWindow::applyKonsoleSettings()
 {
-    setMenuBarInitialVisibility(KonsoleSettings::showMenuBarByDefault());
     setRemoveWindowTitleBarAndFrame(KonsoleSettings::removeWindowTitleBarAndFrame());
     if (KonsoleSettings::allowMenuAccelerators()) {
         restoreMenuAccelerators();
@@ -853,9 +941,10 @@ void MainWindow::applyKonsoleSettings()
     }
 
     _viewManager->activeContainer()->setNavigationBehavior(KonsoleSettings::newTabBehavior());
-    if (KonsoleSettings::saveGeometryOnExit() != autoSaveSettings()) {
-        setAutoSaveSettings(QStringLiteral("MainWindow"), KonsoleSettings::saveGeometryOnExit());
-    }
+
+    // Save the toolbar/menu/dockwidget states and the window geometry
+    setAutoSaveSettings();
+
     updateWindowCaption();
 }
 
@@ -898,25 +987,18 @@ void MainWindow::setBlur(bool blur)
     _blurEnabled = blur;
 
     if (!_pluggedController->isKonsolePart()) {
-#if KWINDOWSYSTEM_VERSION < QT_VERSION_CHECK(5,82,0)
-        KWindowEffects::enableBlurBehind(winId(), blur);
-#else
-        // Set the WA_NativeWindow attribute to force the creation of the QWindow.
-        // Without this QWidget::windowHandle() returns 0.
-        // See https://phabricator.kde.org/D23108
-        setAttribute(Qt::WA_NativeWindow);
         if (QWindow *window = windowHandle()) {
             KWindowEffects::enableBlurBehind(window, blur);
         } else {
             qCWarning(KonsoleDebug) << "Blur effect couldn't be enabled.";
         }
-#endif
     }
 }
 
-void MainWindow::setMenuBarInitialVisibility(bool visible)
+void MainWindow::setMenuBarInitialVisibility(bool showMenuBar)
 {
-    _menuBarInitialVisibility = visible;
+    _windowArgsMenuBarVisible.enabled = true;
+    _windowArgsMenuBarVisible.showMenuBar = showMenuBar;
 }
 
 void MainWindow::setRemoveWindowTitleBarAndFrame(bool frameless)
@@ -927,20 +1009,54 @@ void MainWindow::setRemoveWindowTitleBarAndFrame(bool frameless)
     if (!isVisible()) {
         setWindowFlags(newFlags);
 
-    // The window is visible and the setting changed
+        // The window is visible and the setting changed
     } else if (windowFlags().testFlag(Qt::FramelessWindowHint) != frameless) {
-        const auto oldGeometry = saveGeometry();
-        // This happens for every Konsole window. It depends on
-        // the fact that every window is processed in single thread
-        const auto oldActiveWindow = KWindowSystem::activeWindow();
+        // Usually, a QDialog with a parent stays on top of its parent.
+        // However, after hiding and showing the main window here, this
+        // stops being true.
+        //
+        // This can confuse users, if they apply this setting without closing
+        // the configuration dialog, and the dialog gets behind the main window.
+        // Afterwards, trying to open the configuration dialog doesn't work
+        // (it's already open, but behind the window).
+        //
+        // So, hide and show also the configuration dialog, which makes the dialog
+        // stay on top of its parent again.
+        ConfigurationDialog *confDialog = findChild<ConfigurationDialog *>();
+        QByteArray confDialogGeometry;
+        bool isConfDialogVisible = false;
+        if (confDialog != nullptr && confDialog->isVisible()) {
+            isConfDialogVisible = true;
+            confDialogGeometry = confDialog->saveGeometry();
+            confDialog->hide();
+        }
 
-        setWindowFlags(newFlags);
+        if (KWindowSystem::isPlatformX11()) {
+#if WITH_X11
+            const auto oldGeometry = saveGeometry();
+            // This happens for every Konsole window. It depends on
+            // the fact that every window is processed in single thread
+            const auto oldActiveWindow = KX11Extras::activeWindow();
 
-        // The setWindowFlags() has hidden the window. Show it again
-        // with previous geometry
-        restoreGeometry(oldGeometry);
-        setVisible(true);
-        KWindowSystem::activateWindow(oldActiveWindow);
+            setWindowFlags(newFlags);
+
+            // The setWindowFlags() has hidden the window. Show it again
+            // with previous geometry
+            restoreGeometry(oldGeometry);
+            setVisible(true);
+            KX11Extras::activateWindow(oldActiveWindow);
+#endif
+        } else {
+            // Restoring geometry ourselves doesn't work on Wayland
+            setWindowFlags(newFlags);
+            // The setWindowFlags() has hidden the window. Show it again
+            setVisible(true);
+        }
+
+        if (confDialog != nullptr && isConfDialogVisible) {
+            confDialog->restoreGeometry(confDialogGeometry);
+            confDialog->show();
+        }
     }
 }
 
@@ -949,18 +1065,19 @@ void MainWindow::showEvent(QShowEvent *event)
     // Apply this code on first show only
     if (_firstShowEvent) {
         _firstShowEvent = false;
-        // the initial visibility of menubar should be applied at this last
-        // moment. Otherwise, the initial visibility will be determined by
-        // what KMainWindow has automatically stored in konsolerc, but not by
-        // what users has explicitly configured .
-        menuBar()->setVisible(_menuBarInitialVisibility);
-        _toggleMenuBarAction->setChecked(_menuBarInitialVisibility);
 
-        if (!_isSavedUiState || !KonsoleSettings::saveGeometryOnExit()) {
+        if (!KonsoleSettings::rememberWindowSize() || !wasWindowGeometrySaved()) {
             // Delay resizing to here, so that the other parts of the UI
             // (ViewManager, TabbedViewContainer, TerminalDisplay ... etc)
             // have been created and TabbedViewContainer::sizeHint() returns
-            // a usuable size.
+            // a usable size.
+
+            // Remove the WindowMaximized state to override the Window-Maximized
+            // config key
+            if (QWindow *window = windowHandle()) {
+                window->setWindowStates(window->windowStates() & ~Qt::WindowMaximized);
+            }
+
             resize(sizeHint());
         }
     }
@@ -981,36 +1098,40 @@ void MainWindow::triggerAction(const QString &name) const
 bool MainWindow::eventFilter(QObject *obj, QEvent *event)
 {
     if (!_pluggedController.isNull() && obj == _pluggedController->view()) {
-        switch(event->type()) {
-            case QEvent::MouseButtonPress:
-            case QEvent::MouseButtonDblClick:
-            switch(static_cast<QMouseEvent*>(event)->button()) {
-                case Qt::ForwardButton:
-                    triggerAction(QStringLiteral("next-view"));
-                    break;
-                case Qt::BackButton:
-                    triggerAction(QStringLiteral("previous-view"));
-                    break;
-                default: ;
+        switch (event->type()) {
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseButtonDblClick:
+            switch (static_cast<QMouseEvent *>(event)->button()) {
+            case Qt::ForwardButton:
+                triggerAction(QStringLiteral("next-view"));
+                break;
+            case Qt::BackButton:
+                triggerAction(QStringLiteral("previous-view"));
+                break;
+            default:;
             }
-            default: ;
+        default:;
         }
     }
-    if (qobject_cast<QStatusBar*>(obj) != nullptr) {
-        switch(event->type()) {
-            case QEvent::Show: statusBar()->hide(); break;
-            default: return true;
-        }
-        return true;
-    }
+
     return KXmlGuiWindow::eventFilter(obj, event);
 }
 
 bool MainWindow::focusNextPrevChild(bool v)
 {
-    if (qobject_cast<TerminalDisplay*>(focusWidget())) {
+    if (qobject_cast<TerminalDisplay *>(focusWidget())) {
         return false;
     }
 
     return QMainWindow::focusNextPrevChild(v);
 }
+
+void MainWindow::saveNewToolbarConfig()
+{
+    KXmlGuiWindow::saveNewToolbarConfig();
+
+    unplugActionList(QStringLiteral("plugin-submenu"));
+    plugActionList(QStringLiteral("plugin-submenu"), _pluginsActions);
+}
+
+#include "moc_MainWindow.cpp"

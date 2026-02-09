@@ -6,14 +6,25 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>448</width>
-    <height>631</height>
+    <width>506</width>
+    <height>831</height>
    </rect>
   </property>
-  <property name="windowTitle">
-   <string>Form</string>
-  </property>
   <layout class="QVBoxLayout" name="verticalLayout">
+   <item>
+    <layout class="QHBoxLayout" name="horizontalLayout_4">
+     <item>
+      <widget class="QLabel" name="label_6">
+       <property name="text">
+        <string>Shortcut</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QKeySequenceEdit" name="keySequenceEdit"/>
+     </item>
+    </layout>
+   </item>
    <item>
     <layout class="QHBoxLayout" name="horizontalLayout_2">
      <item>
@@ -27,12 +38,26 @@
       </widget>
      </item>
      <item>
-      <widget class="QPushButton" name="btnInvertFilter">
+      <widget class="QCheckBox" name="btnInvertFilter">
+       <property name="toolTip">
+        <string>Show entries that don't match the filter</string>
+       </property>
        <property name="text">
         <string>Invert</string>
        </property>
-       <property name="checkable">
-        <bool>true</bool>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="horizontalLayout_1">
+     <item>
+      <widget class="QCheckBox" name="btnManageProfile">
+       <property name="toolTip">
+        <string>Change profile on connect/disconnect</string>
+       </property>
+       <property name="text">
+        <string>Manage profile</string>
        </property>
       </widget>
      </item>
@@ -60,6 +85,9 @@
       </item>
       <item row="0" column="1">
        <widget class="QLineEdit" name="name">
+        <property name="toolTip">
+         <string>A name for this ssh entry</string>
+        </property>
         <property name="placeholderText">
          <string>The name of this entry on the list</string>
         </property>
@@ -74,6 +102,9 @@
       </item>
       <item row="1" column="1">
        <widget class="QLineEdit" name="hostname">
+        <property name="toolTip">
+         <string>The hostname of the server</string>
+        </property>
         <property name="placeholderText">
          <string>The hostname of the server</string>
         </property>
@@ -88,6 +119,9 @@
       </item>
       <item row="2" column="1">
        <widget class="QLineEdit" name="port">
+        <property name="toolTip">
+         <string>The port of the server, 22 is the default for ssh connections</string>
+        </property>
         <property name="text">
          <string>22</string>
         </property>
@@ -101,12 +135,56 @@
        </widget>
       </item>
       <item row="3" column="1">
-       <widget class="QLineEdit" name="sshkey">
+       <layout class="QHBoxLayout" name="horizontalLayout_3">
+        <item>
+         <widget class="QLineEdit" name="sshkey">
+          <property name="toolTip">
+           <string>The private key to be used for this connection</string>
+          </property>
+          <property name="text">
+           <string/>
+          </property>
+          <property name="placeholderText">
+           <string>The private key</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QToolButton" name="btnFindSshKey">
+          <property name="text">
+           <string>...</string>
+          </property>
+          <property name="icon">
+           <iconset theme="folder-open"/>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item row="4" column="1">
+       <widget class="QCheckBox" name="useSshConfig">
+        <property name="toolTip">
+         <string>If this is set, we don't rely on the SSH key set above, but on the configuration on ~/.ssh/config</string>
+        </property>
         <property name="text">
-         <string/>
+         <string>Use ~/.ssh/config for key</string>
+        </property>
+       </widget>
+      </item>
+      <item row="5" column="0">
+       <widget class="QLabel" name="label_7">
+        <property name="text">
+         <string>Username</string>
+        </property>
+       </widget>
+      </item>
+      <item row="5" column="1">
+       <widget class="QLineEdit" name="username">
+        <property name="toolTip">
+         <string>The username for the connection</string>
         </property>
         <property name="placeholderText">
-         <string>The private key</string>
+         <string>Your username</string>
         </property>
        </widget>
       </item>
@@ -124,6 +202,9 @@
           <horstretch>0</horstretch>
           <verstretch>0</verstretch>
          </sizepolicy>
+        </property>
+        <property name="toolTip">
+         <string>For organizational purposes, this entry will be inside of this folder.</string>
         </property>
         <property name="editable">
          <bool>true</bool>
@@ -148,28 +229,23 @@
           <verstretch>0</verstretch>
          </sizepolicy>
         </property>
-       </widget>
-      </item>
-      <item row="4" column="1">
-       <widget class="QLineEdit" name="username">
-        <property name="placeholderText">
-         <string>Your username</string>
+        <property name="toolTip">
+         <string>The profile to be active when the ssh session starts</string>
         </property>
        </widget>
       </item>
-      <item row="4" column="0">
-       <widget class="QLabel" name="label_7">
-        <property name="text">
-         <string>Username</string>
+      <item row="8" column="1">
+       <spacer name="verticalSpacer">
+        <property name="orientation">
+         <enum>Qt::Orientation::Vertical</enum>
         </property>
-       </widget>
-      </item>
-      <item row="5" column="1">
-       <widget class="QCheckBox" name="useSshConfig">
-        <property name="text">
-         <string>Use ~/.ssh/config for key</string>
+        <property name="sizeHint" stdset="0">
+         <size>
+          <width>20</width>
+          <height>40</height>
+         </size>
         </property>
-       </widget>
+       </spacer>
       </item>
      </layout>
     </widget>
@@ -179,7 +255,7 @@
      <item>
       <spacer name="horizontalSpacer">
        <property name="orientation">
-        <enum>Qt::Horizontal</enum>
+        <enum>Qt::Orientation::Horizontal</enum>
        </property>
        <property name="sizeHint" stdset="0">
         <size>
@@ -191,35 +267,35 @@
      </item>
      <item>
       <widget class="QPushButton" name="newSSHConfig">
+       <property name="toolTip">
+        <string>Add a new SSH Entry</string>
+       </property>
        <property name="text">
         <string/>
        </property>
        <property name="icon">
-        <iconset theme="list-add">
-         <normaloff>.</normaloff>.</iconset>
+        <iconset theme="list-add"/>
        </property>
       </widget>
      </item>
      <item>
-      <widget class="QPushButton" name="btnRemove">
+      <widget class="QPushButton" name="btnDelete">
+       <property name="toolTip">
+        <string>Delete selected SSH entry</string>
+       </property>
        <property name="text">
         <string/>
        </property>
        <property name="icon">
-        <iconset theme="list-remove">
-         <normaloff>.</normaloff>.</iconset>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QPushButton" name="btnImport">
-       <property name="text">
-        <string>Import</string>
+        <iconset theme="edit-delete"/>
        </property>
       </widget>
      </item>
      <item>
       <widget class="QPushButton" name="btnEdit">
+       <property name="toolTip">
+        <string>Edit selected entry</string>
+       </property>
        <property name="text">
         <string>Edit</string>
        </property>
@@ -227,6 +303,9 @@
      </item>
      <item>
       <widget class="QPushButton" name="btnAdd">
+       <property name="toolTip">
+        <string>Add new SSH Configuration</string>
+       </property>
        <property name="text">
         <string>Add</string>
        </property>
@@ -234,6 +313,9 @@
      </item>
      <item>
       <widget class="QPushButton" name="btnCancel">
+       <property name="toolTip">
+        <string>Cancel Add or Edit</string>
+       </property>
        <property name="text">
         <string>Cancel</string>
        </property>
@@ -248,6 +330,7 @@
    <class>KMessageWidget</class>
    <extends>QFrame</extends>
    <header>kmessagewidget.h</header>
+   <container>1</container>
   </customwidget>
   <customwidget>
    <class>SshTreeView</class>
@@ -263,14 +346,10 @@
   <tabstop>port</tabstop>
   <tabstop>sshkey</tabstop>
   <tabstop>username</tabstop>
-  <tabstop>useSshConfig</tabstop>
-  <tabstop>folder</tabstop>
-  <tabstop>profile</tabstop>
   <tabstop>btnAdd</tabstop>
   <tabstop>btnCancel</tabstop>
   <tabstop>btnEdit</tabstop>
-  <tabstop>btnRemove</tabstop>
-  <tabstop>btnImport</tabstop>
+  <tabstop>btnDelete</tabstop>
  </tabstops>
  <resources/>
  <connections/>

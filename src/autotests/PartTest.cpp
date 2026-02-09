@@ -8,17 +8,16 @@
 #include "PartTest.h"
 
 // Qt
-#include <QLabel>
-#include <QVBoxLayout>
-#include <QFileInfo>
-#include <QTimer>
 #include <QDialog>
+#include <QFileInfo>
+#include <QLabel>
+#include <QTimer>
+#include <QVBoxLayout>
 // KDE
-#include <KPluginLoader>
 #include <KPluginFactory>
-#include <KPtyProcess>
 #include <KPtyDevice>
-#include <qtest.h>
+#include <KPtyProcess>
+#include <QTest>
 
 // Konsole
 #include "../Pty.h"
@@ -45,6 +44,11 @@ void PartTest::initTestCase()
 
 void PartTest::testFdShell()
 {
+#if defined(Q_OS_FREEBSD)
+    QSKIP("Skipping on CI FreeBSD14_qt6x", SkipSingle);
+    return;
+#endif
+
     testFd(true);
 }
 
@@ -92,13 +96,11 @@ void PartTest::testFd(bool runShell)
     // to run without shell
     if (runShell) {
         // connect to an existing pty
-        bool result = QMetaObject::invokeMethod(terminalPart, "openTeletype",
-                                                Qt::DirectConnection, Q_ARG(int, fd));
+        bool result = QMetaObject::invokeMethod(terminalPart, "openTeletype", Qt::DirectConnection, Q_ARG(int, fd));
         QVERIFY(result);
     } else {
         // test the optional 2nd argument of openTeletype, to run without shell
-        bool result = QMetaObject::invokeMethod(terminalPart, "openTeletype",
-                                                Qt::DirectConnection, Q_ARG(int, fd), Q_ARG(bool, false));
+        bool result = QMetaObject::invokeMethod(terminalPart, "openTeletype", Qt::DirectConnection, Q_ARG(int, fd), Q_ARG(bool, false));
         QVERIFY(result);
     }
 
@@ -109,9 +111,8 @@ void PartTest::testFd(bool runShell)
 
     QPointer<QDialog> dialog = new QDialog();
     auto layout = new QVBoxLayout(dialog.data());
-    auto explanation = runShell
-        ? QStringLiteral("Output of 'ping localhost' should appear in a terminal below for 5 seconds")
-        : QStringLiteral("Output of 'ping localhost' should appear standalone below for 5 seconds");
+    auto explanation = runShell ? QStringLiteral("Output of 'ping localhost' should appear in a terminal below for 5 seconds")
+                                : QStringLiteral("Output of 'ping localhost' should appear standalone below for 5 seconds");
     layout->addWidget(new QLabel(explanation));
     layout->addWidget(terminalPart->widget());
     QTimer::singleShot(5000, dialog.data(), &QDialog::close);
@@ -125,19 +126,15 @@ void PartTest::testFd(bool runShell)
 
 KParts::Part *PartTest::createPart()
 {
-    auto konsolePartPlugin = KPluginLoader::findPlugin(QStringLiteral("konsolepart"));
-    if (konsolePartPlugin.isNull()) {
-        return nullptr;
-    }
+    const KPluginMetaData metaData(QStringLiteral("konsolepart"));
+    Q_ASSERT(metaData.isValid());
 
-    KPluginFactory *factory = KPluginLoader(konsolePartPlugin).factory();
-    if (factory == nullptr) {       // not found
-        return nullptr;
-    }
+    KPluginFactory::Result<KParts::Part> result = KPluginFactory::instantiatePlugin<KParts::Part>(metaData, this);
+    Q_ASSERT(result);
 
-    auto *terminalPart = factory->create<KParts::Part>(this);
-
-    return terminalPart;
+    return result.plugin;
 }
 
 QTEST_MAIN(PartTest)
+
+#include "moc_PartTest.cpp"

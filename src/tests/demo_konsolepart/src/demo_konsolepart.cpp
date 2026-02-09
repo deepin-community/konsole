@@ -7,36 +7,25 @@
 #include "demo_konsolepart.h"
 
 #include <QApplication>
+#include <QDebug>
 #include <QMenu>
 #include <QMenuBar>
-#include <QDebug>
 
-#include <KPluginLoader>
 #include <KPluginFactory>
-#include <KService>
-#include <KWindowSystem>
 #include <KWindowEffects>
 
-#include <kwindowsystem_version.h>
-
-// see below notes
-//#include "../../../WindowSystemInfo.h"
-
 demo_konsolepart::demo_konsolepart()
-    : KMainWindow(),
-      _mainWindow(nullptr),
-      _terminalPart(nullptr),
-      _terminal(nullptr)
+    : KMainWindow()
+    , _terminalPart(nullptr)
+    , _terminal(nullptr)
 {
-    const bool useTranslucency = KWindowSystem::compositingActive();
+    // Set the WA_NativeWindow attribute to force the creation of the QWindow.
+    // Without this QWidget::windowHandle() returns 0.
+    // See https://phabricator.kde.org/D23108
+    setAttribute(Qt::WA_NativeWindow);
 
-    setAttribute(Qt::WA_TranslucentBackground, useTranslucency);
+    setAttribute(Qt::WA_TranslucentBackground, true);
     setAttribute(Qt::WA_NoSystemBackground, false);
-
-    // This is used in EditProfileDialog to show the warnings about
-    // transparency issues - needs refactoring as the above
-    // include does not work
-//    WindowSystemInfo::HAVE_TRANSPARENCY = useTranslucency;
 
     // Create terminal part and embed in into the main window
     _terminalPart = createPart();
@@ -44,28 +33,22 @@ demo_konsolepart::demo_konsolepart()
         return;
     }
 
-    QMenu* fileMenu = menuBar()->addMenu(QStringLiteral("File"));
-    QAction* manageProfilesAction = fileMenu->addAction(QStringLiteral("Manage Profiles..."));
+    QMenu *fileMenu = menuBar()->addMenu(QStringLiteral("File"));
+    QAction *manageProfilesAction = fileMenu->addAction(QStringLiteral("Manage Profiles..."));
     connect(manageProfilesAction, &QAction::triggered, this, &demo_konsolepart::manageProfiles);
-    QAction* quitAction = fileMenu->addAction(QStringLiteral("Quit"));
+    QAction *quitAction = fileMenu->addAction(QStringLiteral("Quit"));
     connect(quitAction, &QAction::triggered, this, &demo_konsolepart::quit);
 
     connect(_terminalPart, &KParts::ReadOnlyPart::destroyed, this, &demo_konsolepart::quit);
 
     setCentralWidget(_terminalPart->widget());
-    _terminal = qobject_cast<TerminalInterface*>(_terminalPart);
+    _terminal = qobject_cast<TerminalInterface *>(_terminalPart);
 
     // Test if blur is enabled for profile
     bool blurEnabled;
-    QMetaObject::invokeMethod(_terminalPart, "isBlurEnabled",
-                              Qt::DirectConnection,
-                              Q_RETURN_ARG(bool, blurEnabled));
-    qWarning()<<"blur enabled: "<<blurEnabled;
-#if KWINDOWSYSTEM_VERSION < QT_VERSION_CHECK(5,82,0)
-    KWindowEffects::enableBlurBehind(winId(), blurEnabled);
-#else
+    QMetaObject::invokeMethod(_terminalPart, "isBlurEnabled", Qt::DirectConnection, Q_RETURN_ARG(bool, blurEnabled));
+    qWarning() << "blur enabled: " << blurEnabled;
     KWindowEffects::enableBlurBehind(windowHandle(), blurEnabled);
-#endif
 }
 
 demo_konsolepart::~demo_konsolepart()
@@ -75,25 +58,24 @@ demo_konsolepart::~demo_konsolepart()
     }
 }
 
-KParts::ReadOnlyPart* demo_konsolepart::createPart()
+KParts::ReadOnlyPart *demo_konsolepart::createPart()
 {
-    KService::Ptr service = KService::serviceByDesktopName(QStringLiteral("konsolepart"));
-    Q_ASSERT(service);
-    KPluginFactory* factory = KPluginLoader(service->library()).factory();
-    Q_ASSERT(factory);
+    const KPluginFactory::Result<KParts::ReadOnlyPart> result =
+        KPluginFactory::instantiatePlugin<KParts::ReadOnlyPart>(KPluginMetaData(QStringLiteral("konsolepart")), this);
 
-    auto* terminalPart = factory->create<KParts::ReadOnlyPart>(this);
+    Q_ASSERT(result);
 
-    return terminalPart;
+    return result.plugin;
 }
 
 void demo_konsolepart::manageProfiles()
 {
-    QMetaObject::invokeMethod(_terminalPart, "showManageProfilesDialog",
-        Qt::QueuedConnection, Q_ARG(QWidget*, QApplication::activeWindow()));
+    QMetaObject::invokeMethod(_terminalPart, "showManageProfilesDialog", Qt::QueuedConnection, Q_ARG(QWidget *, QApplication::activeWindow()));
 }
 
 void demo_konsolepart::quit()
 {
     close();
 }
+
+#include "moc_demo_konsolepart.cpp"

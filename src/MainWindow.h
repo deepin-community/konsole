@@ -8,9 +8,10 @@
 #define MAINWINDOW_H
 
 // Qt
+#include <QAction>
+#include <QExplicitlySharedDataPointer>
 #include <QPointer>
 #include <QUrl>
-#include <QExplicitlySharedDataPointer>
 
 // KDE
 #include <KXmlGuiWindow>
@@ -20,13 +21,16 @@
 
 #include "pluginsystem/IKonsolePlugin.h"
 
-#include "konsole_export.h"
+#include "konsoleapp_export.h"
 
-class QAction;
+#include <vector>
+
 class KActionMenu;
+class KHamburgerMenu;
 class KToggleAction;
 
-namespace Konsole {
+namespace Konsole
+{
 class ViewManager;
 class ViewProperties;
 class Session;
@@ -45,7 +49,7 @@ class BookmarkHandler;
  *
  * Do not construct new main windows directly, use Application's newMainWindow() method.
  */
-class KONSOLE_EXPORT MainWindow : public KXmlGuiWindow
+class KONSOLEAPP_EXPORT MainWindow : public KXmlGuiWindow
 {
     Q_OBJECT
 
@@ -77,7 +81,7 @@ public:
      * @param profile The profile to use to create the new session.
      * @param url the URL representing the new SSH connection
      */
-    Session *createSSHSession(QExplicitlySharedDataPointer<Profile> profile , const QUrl &url);
+    Session *createSSHSession(QExplicitlySharedDataPointer<Profile> profile, const QUrl &url);
 
     /**
      * Helper method to make this window get input focus
@@ -87,8 +91,7 @@ public:
     /**
      * Set the initial visibility of the menubar.
      */
-    void setMenuBarInitialVisibility(bool visible);
-
+    void setMenuBarInitialVisibility(bool showMenuBar);
 
     /**
      * @brief Set the frameless state
@@ -107,6 +110,11 @@ public:
      */
     void newTab();
 
+    /**
+     * @brief set list actions for menu "Plugins"
+     */
+    void setPluginsActions(const QList<QAction *> &actions);
+
 Q_SIGNALS:
 
     /**
@@ -124,7 +132,7 @@ Q_SIGNALS:
     /**
      * Emitted when a view for one session is detached from this window
      */
-    void terminalsDetached(ViewSplitter *splitter, QHash<TerminalDisplay*, Session*> sessionsMap);
+    void terminalsDetached(ViewSplitter *splitter, QHash<TerminalDisplay *, Session *> sessionsMap);
 
 protected:
     // Reimplemented for internal reasons.
@@ -140,6 +148,9 @@ protected:
 
     // reimplemented from QWidget
     bool focusNextPrevChild(bool next) override;
+
+protected Q_SLOTS:
+    void saveNewToolbarConfig() override;
 
 private Q_SLOTS:
     void cloneTab();
@@ -166,12 +177,23 @@ private Q_SLOTS:
 
     void applyKonsoleSettings();
 
+    // Ask the window manager to show this application window
+    void activationRequest(const QString &xdgActivationToken);
+
     void updateUseTransparency();
 
 public Q_SLOTS:
     void viewFullScreen(bool fullScreen);
 
 private:
+    void applyMainWindowSettings(const KConfigGroup &config) override;
+
+    /**
+     * Returns true if the window geometry was previously saved to the
+     * config file, false otherwise.
+     */
+    bool wasWindowGeometrySaved() const;
+
     void correctStandardShortcuts();
     void rememberMenuAccelerators();
     void removeMenuAccelerators();
@@ -188,19 +210,25 @@ private:
     // sets the active shortcuts of actions in 'dest' to the shortcuts of actions
     // with the same name in 'source' (see QAction::ActiveShortcut)
     static void syncActiveShortcuts(KActionCollection *dest, const KActionCollection *source);
+    void updateHamburgerMenu();
 
 private:
     ViewManager *_viewManager;
     BookmarkHandler *_bookmarkHandler;
     KToggleAction *_toggleMenuBarAction;
     KActionMenu *_newTabMenuAction;
+    KHamburgerMenu *_hamburgerMenu;
 
     QPointer<SessionController> _pluggedController;
-    QList<IKonsolePlugin*> _plugins;
-    bool _menuBarInitialVisibility;
-    bool _firstShowEvent = true;
+    std::vector<IKonsolePlugin *> _plugins;
+    QList<QAction *> _pluginsActions;
     bool _blurEnabled = false;
-    bool _isSavedUiState = false;
+    bool _firstShowEvent = true;
+
+    struct {
+        bool enabled = false; // indicates that we got a command line argument for menubar
+        bool showMenuBar = true;
+    } _windowArgsMenuBarVisible;
 };
 }
 

@@ -2,6 +2,7 @@
     SPDX-FileCopyrightText: 2006-2008 Robert Knight <robertknight@gmail.com>
     SPDX-FileCopyrightText: 1997, 1998 Lars Doelle <lars.doelle@on-line.de>
     SPDX-FileCopyrightText: 2009 Thomas Dreibholz <dreibh@iem.uni-due.de>
+    SPDX-FileCopyrightText: 2022 Harald Sitter <sitter@kde.org>
 
     SPDX-License-Identifier: GPL-2.0-or-later
 */
@@ -10,9 +11,12 @@
 #include "Session.h"
 
 // Standard
-#include <cstdlib>
 #include <csignal>
+#include <cstdlib>
+
+#ifndef Q_OS_WIN
 #include <unistd.h>
+#endif
 
 // Qt
 #include <QApplication>
@@ -20,99 +24,83 @@
 #include <QDir>
 #include <QFile>
 #include <QKeyEvent>
+#include <QThread>
 
 // KDE
-#include <KLocalizedString>
-#include <KNotification>
-#include <KShell>
-#include <KProcess>
+#include <KActionCollection>
 #include <KConfigGroup>
 #include <KIO/DesktopExecParser>
-#include <kcoreaddons_version.h>
+#include <KLocalizedString>
+#include <KNotification>
+#include <KProcess>
+#include <KSelectAction>
+
+#ifndef Q_OS_WIN
+#include <KPtyDevice>
+#endif
+#include <KShell>
 
 // Konsole
+#if HAVE_DBUS
 #include <sessionadaptor.h>
+#endif
 
-#include "SSHProcessInfo.h"
 #include "Pty.h"
+#include "SSHProcessInfo.h"
+#include "SessionController.h"
+#include "SessionGroup.h"
+#include "SessionManager.h"
 #include "ShellCommand.h"
 #include "Vt102Emulation.h"
 #include "ZModemDialog.h"
+#include "decoders/PlainTextDecoder.h"
 #include "history/HistoryTypeFile.h"
 #include "history/HistoryTypeNone.h"
 #include "history/compact/CompactHistoryType.h"
 #include "konsoledebug.h"
 #include "profile/Profile.h"
 #include "profile/ProfileManager.h"
-#include "SessionManager.h"
 
 #include "terminalDisplay/TerminalDisplay.h"
 #include "terminalDisplay/TerminalScrollBar.h"
 
+#ifndef Q_OS_WIN
 // Linux
-#ifdef HAVE_GETPWUID
-#include <sys/types.h>
+#if HAVE_GETPWUID
 #include <pwd.h>
+#include <sys/types.h>
 #endif
+
+#include <KSandbox>
+#endif // Q_OS_WIN
 
 using namespace Konsole;
 
-int Session::lastSessionId = 0;
 static bool show_disallow_certain_dbus_methods_message = true;
 
 static const int ZMODEM_BUFFER_SIZE = 1048576; // 1 Mb
 
-Session::Session(QObject* parent) :
-    QObject(parent)
-    , _uniqueIdentifier(QUuid())
-    , _shellProcess(nullptr)
-    , _emulation(nullptr)
-    , _views(QList<TerminalDisplay *>())
-    , _monitorActivity(false)
-    , _monitorSilence(false)
-    , _notifiedActivity(false)
-    , _silenceSeconds(10)
-    , _silenceTimer(nullptr)
-    , _activityTimer(nullptr)
-    , _autoClose(true)
-    , _closePerUserRequest(false)
-    , _nameTitle(QString())
-    , _displayTitle(QString())
-    , _userTitle(QString())
-    , _localTabTitleFormat(QString())
-    , _remoteTabTitleFormat(QString())
-    , _tabTitleSetByUser(false)
-    , _tabColorSetByUser(false)
-    , _iconName(QString())
-    , _iconText(QString())
-    , _addToUtmp(true)
-    , _flowControlEnabled(true)
-    , _program(QString())
-    , _arguments(QStringList())
-    , _environment(QStringList())
-    , _sessionId(0)
-    , _initialWorkingDir(QString())
-    , _currentWorkingDir(QString())
-    , _reportedWorkingUrl(QUrl())
-    , _sessionProcessInfo(nullptr)
-    , _foregroundProcessInfo(nullptr)
-    , _foregroundPid(0)
-    , _zmodemBusy(false)
-    , _zmodemProc(nullptr)
-    , _zmodemProgress(nullptr)
-    , _hasDarkBackground(false)
-    , _preferredSize(QSize())
-    , _readOnly(false)
-    , _isPrimaryScreen(true)
+Session::Session(QObject *parent)
+    : QObject(parent)
 {
     _uniqueIdentifier = QUuid::createUuid();
 
-    //prepare DBus communication
-    new SessionAdaptor(this);
-    _sessionId = ++lastSessionId;
-    QDBusConnection::sessionBus().registerObject(QLatin1String("/Sessions/") + QString::number(_sessionId), this);
+    int maxSessionId = 0;
+    auto allSessions = SessionManager::instance()->sessions();
+    for (const auto &session : allSessions) {
+        if (session->sessionId() > maxSessionId) {
+            maxSessionId = session->sessionId();
+        }
+    }
+    _sessionId = maxSessionId + 1;
 
-    //create emulation backend
+#if HAVE_DBUS
+    // prepare DBus communication
+    new SessionAdaptor(this);
+    QDBusConnection::sessionBus().registerObject(QLatin1String("/Sessions/") + QString::number(_sessionId), this);
+#endif
+
+    // create emulation backend
     _emulation = new Vt102Emulation();
     _emulation->reset();
 
@@ -123,7 +111,6 @@ Session::Session(QObject* parent) :
     });
     connect(_emulation, &Konsole::Emulation::zmodemDownloadDetected, this, &Konsole::Session::fireZModemDownloadDetected);
     connect(_emulation, &Konsole::Emulation::zmodemUploadDetected, this, &Konsole::Session::fireZModemUploadDetected);
-    connect(_emulation, &Konsole::Emulation::changeTabTextColorRequest, this, &Konsole::Session::changeTabTextColor);
     connect(_emulation, &Konsole::Emulation::profileChangeCommandReceived, this, &Konsole::Session::profileChangeCommandReceived);
     connect(_emulation, &Konsole::Emulation::flowControlKeyPressed, this, &Konsole::Session::updateFlowControlState);
     connect(_emulation, &Konsole::Emulation::primaryScreenInUse, this, &Konsole::Session::onPrimaryScreenInUse);
@@ -131,10 +118,10 @@ Session::Session(QObject* parent) :
     connect(_emulation, &Konsole::Emulation::imageResizeRequest, this, &Konsole::Session::resizeRequest);
     connect(_emulation, &Konsole::Emulation::sessionAttributeRequest, this, &Konsole::Session::sessionAttributeRequest);
 
-    //create new teletype for I/O with shell process
+    // create new teletype for I/O with shell process
     openTeletype(-1, true);
 
-    //setup timer for monitoring session activity & silence
+    // setup timer for monitoring session activity & silence
     _silenceTimer = new QTimer(this);
     _silenceTimer->setSingleShot(true);
     connect(_silenceTimer, &QTimer::timeout, this, &Konsole::Session::silenceTimerDone);
@@ -148,8 +135,9 @@ Session::~Session()
 {
     delete _foregroundProcessInfo;
     delete _sessionProcessInfo;
-    delete _emulation;
+    // kill process before emulation, e.g. QProcess::finished will use _emulation in some cases
     delete _shellProcess;
+    delete _emulation;
     delete _zmodemProc;
 }
 
@@ -178,9 +166,11 @@ void Session::openTeletype(int fd, bool runShell)
     connect(_emulation, &Konsole::Emulation::useUtf8Request, _shellProcess, &Konsole::Pty::setUtf8Mode);
 
     // get notified when the pty process is finished
-    connect(_shellProcess,
-            QOverload<int,QProcess::ExitStatus>::of(&Konsole::Pty::finished),
-            this, &Konsole::Session::done);
+#ifndef Q_OS_WIN
+    connect(_shellProcess, &Konsole::Pty::finished, this, &Konsole::Session::done);
+#else
+    connect(_shellProcess, &Konsole::Pty::finished, this, &Konsole::Session::done);
+#endif
 
     // emulator size
     connect(_emulation, &Konsole::Emulation::imageSizeChanged, this, &Konsole::Session::updateWindowSize);
@@ -219,7 +209,7 @@ WId Session::windowId() const
          * creation of a native window, see https://doc.qt.io/qt-5/qwidget.html#winId
          * instead, use https://doc.qt.io/qt-5/qwidget.html#effectiveWinId
          */
-        QWidget* widget = _views.first();
+        QWidget *widget = _views.first();
         Q_ASSERT(widget);
         return widget->effectiveWinId();
     }
@@ -232,61 +222,53 @@ void Session::setDarkBackground(bool darkBackground)
 
 bool Session::isRunning() const
 {
+#ifdef Q_OS_WIN
+    return (_shellProcess != nullptr) && _shellProcess->isRunning();
+#else
     return (_shellProcess != nullptr) && (_shellProcess->state() == QProcess::Running);
+#endif
 }
 
 bool Session::hasFocus() const
 {
-    return std::any_of(_views.constBegin(), _views.constEnd(),
-                      [](const TerminalDisplay *display) { return display-> hasFocus(); });
+    return std::any_of(_views.constBegin(), _views.constEnd(), [](const TerminalDisplay *display) {
+        return display->hasFocus();
+    });
 }
 
-void Session::setCodec(QTextCodec* codec)
+bool Session::setCodec(const QByteArray &name)
 {
-    if (isReadOnly()) {
-        return;
-    }
-
-    emulation()->setCodec(codec);
-
-    Q_EMIT sessionCodecChanged(codec);
-}
-
-bool Session::setCodec(const QByteArray& name)
-{
-    QTextCodec* codec = QTextCodec::codecForName(name);
-
-    if (codec != nullptr) {
-        setCodec(codec);
-        return true;
-    } else {
+    if (isReadOnly() || !emulation()->setCodec(name)) {
         return false;
     }
+
+    Q_EMIT sessionCodecChanged(codec());
+    return true;
 }
 
 QByteArray Session::codec()
 {
-    return _emulation->codec()->name();
+    return _emulation->encoder().name();
 }
 
-void Session::setProgram(const QString& program)
+void Session::setProgram(const QString &program)
 {
     _program = ShellCommand::expand(program);
 }
 
-void Session::setArguments(const QStringList& arguments)
+void Session::setArguments(const QStringList &arguments)
 {
     _arguments = ShellCommand::expand(arguments);
 }
 
-void Session::setInitialWorkingDirectory(const QString& dir)
+void Session::setInitialWorkingDirectory(const QString &dir)
 {
     _initialWorkingDir = validDirectory(KShell::tildeExpand(ShellCommand::expand(dir)));
 }
 
 QString Session::currentWorkingDirectory()
 {
-    if (_reportedWorkingUrl.isValid() && _reportedWorkingUrl.isLocalFile()) {
+    if (_reportedWorkingUrl.isValid() && _reportedWorkingUrl.isLocalFile() && (_reportedWorkingUrl.host().length() == 0 || _reportedWorkingUrl.host().compare(QSysInfo::machineHostName(), Qt::CaseInsensitive) == 0)) {
         return _reportedWorkingUrl.path();
     }
 
@@ -308,12 +290,12 @@ void Session::updateWorkingDirectory()
     }
 }
 
-QList<TerminalDisplay*> Session::views() const
+QList<TerminalDisplay *> Session::views() const
 {
     return _views;
 }
 
-void Session::addView(TerminalDisplay* widget)
+void Session::addView(TerminalDisplay *widget)
 {
     Q_ASSERT(!_views.contains(widget));
 
@@ -341,7 +323,7 @@ void Session::addView(TerminalDisplay* widget)
 
     _emulation->setCurrentTerminalDisplay(widget);
 
-    //connect view signals and slots
+    // connect view signals and slots
     connect(widget, &Konsole::TerminalDisplay::changedContentSizeSignal, this, &Konsole::Session::onViewSizeChange);
 
     connect(widget, &Konsole::TerminalDisplay::destroyed, this, &Konsole::Session::viewDestroyed);
@@ -354,16 +336,16 @@ void Session::addView(TerminalDisplay* widget)
     connect(widget, &Konsole::TerminalDisplay::keyPressedSignal, this, &Konsole::Session::resetNotifications);
 }
 
-void Session::viewDestroyed(QObject* view)
+void Session::viewDestroyed(QObject *view)
 {
-    auto* display = reinterpret_cast<TerminalDisplay*>(view);
+    auto *display = reinterpret_cast<TerminalDisplay *>(view);
 
     Q_ASSERT(_views.contains(display));
 
     removeView(display);
 }
 
-void Session::removeView(TerminalDisplay* widget)
+void Session::removeView(TerminalDisplay *widget)
 {
     _views.removeAll(widget);
 
@@ -388,13 +370,27 @@ void Session::removeView(TerminalDisplay* widget)
 
 // Upon a KPty error, there is no description on what that error was...
 // Check to see if the given program is executable.
-QString Session::checkProgram(const QString& program)
+QString Session::checkProgram(const QString &program)
 {
     QString exec = program;
 
     if (exec.isEmpty()) {
         return QString();
     }
+
+#ifndef Q_OS_WIN
+    if (KSandbox::isFlatpak()) {
+        QProcess proc;
+        // run "test -x exec" on the host to see if the shell is executable
+        proc.setProgram(QStringLiteral("test"));
+        proc.setArguments(QStringList{QStringLiteral("-x"), exec});
+        KSandbox::startHostProcess(proc, QProcess::ReadOnly);
+        if (proc.waitForStarted() && proc.waitForFinished(-1)) {
+            return proc.exitCode() == 0 ? exec : QString();
+        }
+        return {};
+    }
+#endif // Q_OS_WIN
 
     QFileInfo info(exec);
     if (info.isAbsolute() && info.exists() && info.isExecutable()) {
@@ -412,7 +408,7 @@ QString Session::checkProgram(const QString& program)
     return exec;
 }
 
-void Session::terminalWarning(const QString& message)
+void Session::terminalWarning(const QString &message)
 {
     static const QByteArray warningText = i18nc("@info:shell Alert the user with red color text", "Warning: ").toLocal8Bit();
     QByteArray messageText = message.toLocal8Bit();
@@ -436,6 +432,30 @@ QString Session::shellSessionId() const
     return friendlyUuid;
 }
 
+static QStringList postProcessArgs(const QStringList &contextArgs, const QStringList &args)
+{
+#ifndef Q_OS_WIN
+    if (!KSandbox::isFlatpak()) {
+        return contextArgs + args;
+    }
+    QStringList arguments;
+    // last arg is the program
+    arguments = contextArgs;
+    QString program = arguments.back();
+    arguments.pop_back();
+    // Needs to be explicitly specified, KSandbox::makeHostContext
+    // ignores any variables set in the system environment so this
+    // never gets set.
+    arguments.push_back(QStringLiteral("--env=TERM=xterm-256color"));
+    arguments.push_back(program);
+    arguments << args;
+    return arguments;
+#else
+    qCritical() << "Should never get called on windows";
+    return {};
+#endif
+}
+
 void Session::run()
 {
     // FIXME: run() is called twice in some instances
@@ -444,7 +464,7 @@ void Session::run()
         return;
     }
 
-    //check that everything is in place to run the session
+    // check that everything is in place to run the session
     if (_program.isEmpty()) {
         qWarning() << "Program to run not set.";
     }
@@ -457,13 +477,22 @@ void Session::run()
 
     QStringList programs = {_program, QString::fromUtf8(qgetenv("SHELL")), QStringLiteral("/bin/sh")};
 
-#ifdef HAVE_GETPWUID
+#if HAVE_GETPWUID
     auto pw = getpwuid(getuid());
-    // pw may be NULL
-    if (pw != nullptr) {
-        programs.insert(1, QString::fromLocal8Bit(pw->pw_shell));
-    }
     // pw: Do not pass the returned pointer to free.
+    if (pw != nullptr) {
+        if (KSandbox::isFlatpak()) {
+            QProcess proc;
+            proc.setProgram(QStringLiteral("getent"));
+            proc.setArguments({QStringLiteral("passwd"), QString::number(pw->pw_uid)});
+            KSandbox::startHostProcess(proc);
+            proc.waitForFinished();
+            const auto shell = proc.readAllStandardOutput().simplified().split(':').at(6);
+            programs.insert(1, QString::fromUtf8(shell));
+        } else {
+            programs.insert(1, QString::fromLocal8Bit(pw->pw_shell));
+        }
+    }
 #endif
 
     QString exec;
@@ -483,14 +512,19 @@ void Session::run()
     // if a program was specified via setProgram(), but it couldn't be found (but a fallback was), print a warning
     if (exec != checkProgram(_program)) {
         terminalWarning(i18n("Could not find '%1', starting '%2' instead.  Please check your profile settings.", _program, exec));
-    } else if ( exec != checkProgram(exec)) {
+        _arguments.clear(); // ignore args if program is invalid
+    } else if (exec != checkProgram(exec)) {
         terminalWarning(i18n("Could not find '%1', starting '%2' instead.  Please check your profile settings.", exec, checkProgram(exec)));
+        _arguments.clear(); // ignore args if program is invalid
     }
 
     // if no arguments are specified, fall back to program name
-    QStringList arguments = _arguments.join(QLatin1Char(' ')).isEmpty() ?
-                            QStringList() << exec :
-                            _arguments;
+    QStringList arguments = _arguments.join(QLatin1Char(' ')).isEmpty() ? QStringList() << exec : _arguments;
+
+    // For historical reasons, the first argument in _arguments is the
+    // name of the program to execute, remove it in favor of the actual program name
+    Q_ASSERT(arguments.count() >= 1);
+    arguments = arguments.mid(1);
 
     if (!_initialWorkingDir.isEmpty()) {
         _shellProcess->setInitialWorkingDirectory(_initialWorkingDir);
@@ -500,7 +534,15 @@ void Session::run()
 
     _shellProcess->setFlowControlEnabled(_flowControlEnabled);
     _shellProcess->setEraseChar(_emulation->eraseChar());
+#ifndef Q_OS_WIN
     _shellProcess->setUseUtmp(_addToUtmp);
+#endif
+
+#ifndef Q_OS_WIN
+    if (KSandbox::isFlatpak()) {
+        _shellProcess->pty()->setCTtyEnabled(false); // not possibly inside sandbox
+    }
+#endif
 
     // this is not strictly accurate use of the COLORFGBG variable.  This does not
     // tell the terminal exactly which colors are being used, but instead approximates
@@ -513,25 +555,41 @@ void Session::run()
 
     addEnvironmentEntry(QStringLiteral("WINDOWID=%1").arg(QString::number(windowId())));
 
+#if HAVE_DBUS
     const QString dbusService = QDBusConnection::sessionBus().baseService();
     addEnvironmentEntry(QStringLiteral("KONSOLE_DBUS_SERVICE=%1").arg(dbusService));
 
     const QString dbusObject = QStringLiteral("/Sessions/%1").arg(QString::number(_sessionId));
     addEnvironmentEntry(QStringLiteral("KONSOLE_DBUS_SESSION=%1").arg(dbusObject));
+#endif
 
-    int result = _shellProcess->start(exec, arguments, _environment);
+#ifndef Q_OS_WIN
+    const auto originalEnvironment = _shellProcess->environment();
+    _shellProcess->setProgram(exec);
+    _shellProcess->setEnvironment(originalEnvironment + _environment);
+    const auto context = KSandbox::makeHostContext(*_shellProcess);
+    arguments = postProcessArgs(context.arguments, arguments);
+    _shellProcess->setEnvironment(originalEnvironment);
+    const auto result = _shellProcess->start(context.program, arguments, _environment);
+#else // Q_OS_WIN
+    const auto size = _emulation->imageSize();
+    const int lines = size.height();
+    const int cols = size.width();
+    int result = _shellProcess->start(exec, arguments, _initialWorkingDir.isEmpty() ? QDir::currentPath() : _initialWorkingDir, _environment, cols, lines);
+#endif
+
     if (result < 0) {
         terminalWarning(i18n("Could not start program '%1' with arguments '%2'.", exec, arguments.join(QLatin1String(" "))));
         terminalWarning(_shellProcess->errorString());
         return;
     }
 
-    _shellProcess->setWriteable(false);  // We are reachable via kwrited.
+    _shellProcess->setWriteable(false); // We are reachable via kwrited.
 
     Q_EMIT started();
 }
 
-void Session::setSessionAttribute(int what, const QString& caption)
+void Session::setSessionAttribute(int what, const QString &caption)
 {
     // set to true if anything has actually changed
     // eg. old _nameTitle != new _nameTitle
@@ -583,6 +641,15 @@ void Session::setSessionAttribute(int what, const QString& caption)
         }
     }
 
+    if (what == SessionColor) {
+        QString colorString = caption.section(QLatin1Char(';'), 0, 0);
+        QColor color = QColor(colorString);
+        if (color.isValid()) {
+            setColor(color);
+            tabColorSetByUser(true);
+        }
+    }
+
     if (what == CurrentDirectory) {
         _reportedWorkingUrl = QUrl::fromUserInput(caption);
         Q_EMIT currentDirectoryChanged(currentWorkingDirectory());
@@ -604,11 +671,11 @@ QString Session::userTitle() const
     return _userTitle;
 }
 
-void Session::setTabTitleFormat(TabTitleContext context , const QString& format)
+void Session::setTabTitleFormat(TabTitleContext context, const QString &format)
 {
     if (context == LocalTabTitle) {
         _localTabTitleFormat = format;
-        ProcessInfo* process = getProcessInfo();
+        ProcessInfo *process = getProcessInfo();
         process->setUserNameRequired(format.contains(QLatin1String("%u")));
     } else if (context == RemoteTabTitle) {
         _remoteTabTitleFormat = format;
@@ -648,22 +715,35 @@ bool Session::isTabColorSetByUser() const
 
 void Session::silenceTimerDone()
 {
-    //FIXME: The idea here is that the notification popup will appear to tell the user than output from
-    //the terminal has stopped and the popup will disappear when the user activates the session.
+    // FIXME: The idea here is that the notification popup will appear to tell the user than output from
+    // the terminal has stopped and the popup will disappear when the user activates the session.
     //
-    //This breaks with the addition of multiple views of a session.  The popup should disappear
-    //when any of the views of the session becomes active
+    // This breaks with the addition of multiple views of a session.  The popup should disappear
+    // when any of the views of the session becomes active
 
-    //FIXME: Make message text for this notification and the activity notification more descriptive.
+    // FIXME: Make message text for this notification and the activity notification more descriptive.
     if (!_monitorSilence) {
         setPendingNotification(Notification::Silence, false);
         return;
     }
 
-    KNotification::event(hasFocus() ? QStringLiteral("Silence") : QStringLiteral("SilenceHidden"),
-            i18n("Silence in '%1' (Session '%2')", _displayTitle, _nameTitle), QPixmap(),
-            QApplication::activeWindow(),
-            KNotification::CloseWhenWidgetActivated);
+    TerminalDisplay *view = nullptr;
+    if (!_views.isEmpty()) {
+        view = _views.first();
+    }
+
+    KNotification *notification =
+        new KNotification(hasFocus() ? QStringLiteral("Silence") : QStringLiteral("SilenceHidden"), KNotification::CloseWhenWindowActivated);
+    notification->setWindow(view->windowHandle());
+
+    notification->setText(i18n("Silence in '%1' (Session '%2')", _displayTitle, _nameTitle));
+    auto action = notification->addDefaultAction(i18n("Show session"));
+    connect(action, &KNotificationAction::activated, this, [view, notification]() {
+        view->notificationClicked(notification->xdgActivationToken());
+    });
+    if (view->sessionController()->isMonitorOnce()) {
+        view->sessionController()->actionCollection()->action(QStringLiteral("monitor-silence"))->setChecked(false);
+    }
     setPendingNotification(Notification::Silence);
 }
 
@@ -675,7 +755,7 @@ void Session::activityTimerDone()
 void Session::resetNotifications()
 {
     static const Notification availableNotifications[] = {Activity, Silence, Bell};
-    for (auto notification: availableNotifications) {
+    for (auto notification : availableNotifications) {
         setPendingNotification(notification, false);
     }
 }
@@ -684,22 +764,17 @@ void Session::updateFlowControlState(bool suspended)
 {
     if (suspended) {
         if (flowControlEnabled()) {
-            for (TerminalDisplay *display : qAsConst(_views)) {
+            for (TerminalDisplay *display : std::as_const(_views)) {
                 if (display->flowControlWarningEnabled()) {
                     display->outputSuspended(true);
                 }
             }
         }
     } else {
-        for (TerminalDisplay *display : qAsConst(_views)) {
+        for (TerminalDisplay *display : std::as_const(_views)) {
             display->outputSuspended(false);
         }
     }
-}
-
-void Session::changeTabTextColor(int i)
-{
-    qCDebug(KonsoleDebug) << "Changing tab text color is not implemented "<<i;
 }
 
 void Session::onPrimaryScreenInUse(bool use)
@@ -716,18 +791,18 @@ bool Session::isPrimaryScreen()
 void Session::sessionAttributeRequest(int id, uint terminator)
 {
     switch (id) {
-        case TextColor:
-            // Get 'TerminalDisplay' (_view) foreground color
-            Q_EMIT getForegroundColor(terminator);
-            break;
-        case BackgroundColor:
-            // Get 'TerminalDisplay' (_view) background color
-            Q_EMIT getBackgroundColor(terminator);
-            break;
+    case TextColor:
+        // Get 'TerminalDisplay' (_view) foreground color
+        Q_EMIT getForegroundColor(terminator);
+        break;
+    case BackgroundColor:
+        // Get 'TerminalDisplay' (_view) background color
+        Q_EMIT getBackgroundColor(terminator);
+        break;
     }
 }
 
-void Session::onViewSizeChange(int /*height*/, int /*width*/)
+void Session::onViewSizeChange(int /* height */, int /* width */)
 {
     updateTerminalSize();
 }
@@ -743,26 +818,34 @@ void Session::updateTerminalSize()
     const int VIEW_LINES_THRESHOLD = 2;
     const int VIEW_COLUMNS_THRESHOLD = 2;
 
-    //select largest number of lines and columns that will fit in all visible views
-    for (TerminalDisplay *view : qAsConst(_views)) {
-        if (!view->isHidden() &&
-                view->lines() >= VIEW_LINES_THRESHOLD &&
-                view->columns() >= VIEW_COLUMNS_THRESHOLD) {
-            minLines = (minLines == -1) ? view->lines() : qMin(minLines , view->lines());
-            minColumns = (minColumns == -1) ? view->columns() : qMin(minColumns , view->columns());
+    // select largest number of lines and columns that will fit in all visible views
+    for (TerminalDisplay *view : std::as_const(_views)) {
+        if (!view->isHidden() && view->lines() >= VIEW_LINES_THRESHOLD && view->columns() >= VIEW_COLUMNS_THRESHOLD) {
+            minLines = (minLines == -1) ? view->lines() : qMin(minLines, view->lines());
+            minColumns = (minColumns == -1) ? view->columns() : qMin(minColumns, view->columns());
             view->processFilters();
         }
     }
 
     // backend emulation must have a _terminal of at least 1 column x 1 line in size
     if (minLines > 0 && minColumns > 0) {
-        _emulation->setImageSize(minLines , minColumns);
+        _emulation->setImageSize(minLines, minColumns);
     }
 }
 void Session::updateWindowSize(int lines, int columns)
 {
     Q_ASSERT(lines > 0 && columns > 0);
-    _shellProcess->setWindowSize(columns, lines);
+
+    int width = 0;
+    int height = 0;
+    if (!_views.isEmpty()) {
+        // This is somewhat arbitrary. Views having potentially different font sizes is
+        // irreconcilable with the PTY user having accurate knowledge of the geometry.
+        QSize cr = _views.at(0)->contentRect().size();
+        width = cr.width();
+        height = cr.height();
+    }
+    _shellProcess->setWindowSize(columns, lines, width, height);
 }
 void Session::refresh()
 {
@@ -781,15 +864,17 @@ void Session::refresh()
     // send an email with method or patches to konsole-devel@kde.org
 
     const QSize existingSize = _shellProcess->windowSize();
-    _shellProcess->setWindowSize(existingSize.width() + 1, existingSize.height());
+    const QSize existingPxSize = _shellProcess->pixelSize();
+    _shellProcess->setWindowSize(existingSize.width() + 1, existingSize.height(), existingPxSize.width() + 1, existingPxSize.height());
     // introduce small delay to avoid changing size too quickly
     QThread::usleep(500);
-    _shellProcess->setWindowSize(existingSize.width(), existingSize.height());
+    _shellProcess->setWindowSize(existingSize.width(), existingSize.height(), existingPxSize.width(), existingPxSize.height());
 }
 
 void Session::sendSignal(int signal)
 {
-    const ProcessInfo* process = getProcessInfo();
+#ifndef Q_OS_WIN
+    const ProcessInfo *process = getProcessInfo();
     bool ok = false;
     int pid;
     pid = process->foregroundPid(&ok);
@@ -797,17 +882,17 @@ void Session::sendSignal(int signal)
     if (ok) {
         ::kill(pid, signal);
     } else {
-        qWarning()<<"foreground process id not set, unable to send signal "<<signal;
+        qWarning() << "foreground process id not set, unable to send signal " << signal;
     }
+#else
+    // FIXME: Can we do this on windows?
+#endif
 }
 
-void Session::reportColor(SessionAttributes r, const QColor& c, uint terminator)
+void Session::reportColor(SessionAttributes r, const QColor &c, uint terminator)
 {
-    #define to65k(a) (QStringLiteral("%1").arg(int(((a)*0xFFFF)), 4, 16, QLatin1Char('0')))
-    QString msg = QStringLiteral("\033]%1;rgb:").arg(r)
-                + to65k(c.redF())   + QLatin1Char('/')
-                + to65k(c.greenF()) + QLatin1Char('/')
-                + to65k(c.blueF());
+#define to65k(a) (QStringLiteral("%1").arg(int(((a)*0xFFFF)), 4, 16, QLatin1Char('0')))
+    QString msg = QStringLiteral("\033]%1;rgb:").arg(r) + to65k(c.redF()) + QLatin1Char('/') + to65k(c.greenF()) + QLatin1Char('/') + to65k(c.blueF());
 
     // Match termination of OSC reply to termination of OSC request.
     if (terminator == '\a') { // non standard BEL terminator
@@ -816,21 +901,22 @@ void Session::reportColor(SessionAttributes r, const QColor& c, uint terminator)
         msg += QStringLiteral("\033\\");
     }
     _emulation->sendString(msg.toUtf8());
-    #undef to65k
+#undef to65k
 }
 
-void Session::reportForegroundColor(const QColor& c, uint terminator)
+void Session::reportForegroundColor(const QColor &c, uint terminator)
 {
     reportColor(SessionAttributes::TextColor, c, terminator);
 }
 
-void Session::reportBackgroundColor(const QColor& c, uint terminator)
+void Session::reportBackgroundColor(const QColor &c, uint terminator)
 {
     reportColor(SessionAttributes::BackgroundColor, c, terminator);
 }
 
 bool Session::kill(int signal)
 {
+#ifndef Q_OS_WIN
     if (processId() <= 0) {
         return false;
     }
@@ -842,6 +928,9 @@ bool Session::kill(int signal)
     } else {
         return false;
     }
+#else
+    return false;
+#endif
 }
 
 void Session::close()
@@ -852,13 +941,19 @@ void Session::close()
         }
     } else {
         // terminal process has finished, just close the session
-        QTimer::singleShot(1, this, &Konsole::Session::finished);
+        QTimer::singleShot(1, this, [this]() {
+            Q_EMIT finished(this);
+        });
     }
 }
 
 bool Session::closeInNormalWay()
 {
-    _autoClose    = true;
+#ifdef Q_OS_WIN
+    _shellProcess->closePty();
+    return true;
+#else
+    _autoClose = true;
     _closePerUserRequest = true;
 
     // for the possible case where following events happen in sequence:
@@ -868,7 +963,7 @@ bool Session::closeInNormalWay()
     // 3). the user closes the tab explicitly
     //
     if (!isRunning()) {
-        Q_EMIT finished();
+        Q_EMIT finished(this);
         return true;
     }
 
@@ -882,22 +977,27 @@ bool Session::closeInNormalWay()
     qWarning() << "Process " << processId() << " did not die with SIGHUP";
     _shellProcess->closePty();
     return (_shellProcess->waitForFinished(1000));
+#endif
 }
 
 bool Session::closeInForceWay()
 {
-    _autoClose    = true;
+    _autoClose = true;
     _closePerUserRequest = true;
 
+#ifdef Q_OS_WIN
+    return _shellProcess->kill();
+#else
     if (kill(SIGKILL)) {
         return true;
     } else {
         qWarning() << "Process " << processId() << " did not die with SIGKILL";
         return false;
     }
+#endif
 }
 
-void Session::sendTextToTerminal(const QString& text, const QChar& eol) const
+void Session::sendTextToTerminal(const QString &text, const QChar &eol) const
 {
     if (isReadOnly()) {
         return;
@@ -911,17 +1011,19 @@ void Session::sendTextToTerminal(const QString& text, const QChar& eol) const
 }
 
 // Only D-Bus calls this function (via SendText or runCommand)
-void Session::sendText(const QString& text) const
+void Session::sendText(const QString &text) const
 {
     if (isReadOnly()) {
         return;
     }
 
-#if !defined(REMOVE_SENDTEXT_RUNCOMMAND_DBUS_METHODS)
+#if !REMOVE_SENDTEXT_RUNCOMMAND_DBUS_METHODS
     if (show_disallow_certain_dbus_methods_message) {
-
-        KNotification::event(KNotification::Warning, QStringLiteral("Konsole D-Bus Warning"),
-            i18n("The D-Bus methods sendText/runCommand were just used.  There are security concerns about allowing these methods to be public.  If desired, these methods can be changed to internal use only by re-compiling Konsole. <p>This warning will only show once for this Konsole instance.</p>"));
+        KNotification::event(KNotification::Warning,
+                             QStringLiteral("Konsole D-Bus Warning"),
+                             i18n("The D-Bus methods sendText/runCommand were just used.  There are security concerns about allowing these methods to be "
+                                  "public.  If desired, these methods can be changed to internal use only by re-compiling Konsole. <p>This warning will only "
+                                  "show once for this Konsole instance.</p>"));
 
         show_disallow_certain_dbus_methods_message = false;
     }
@@ -931,7 +1033,7 @@ void Session::sendText(const QString& text) const
 }
 
 // Only D-Bus calls this function
-void Session::runCommand(const QString& command) const
+void Session::runCommand(const QString &command) const
 {
     if (isReadOnly()) {
         return;
@@ -951,10 +1053,12 @@ void Session::sendMouseEvent(int buttons, int column, int line, int eventType)
 
 void Session::done(int exitCode, QProcess::ExitStatus exitStatus)
 {
+#ifndef Q_OS_WIN
     // This slot should be triggered only one time
-    disconnect(_shellProcess,
-               QOverload<int,QProcess::ExitStatus>::of(&Konsole::Pty::finished),
-               this, &Konsole::Session::done);
+    disconnect(_shellProcess, &Konsole::Pty::finished, this, &Konsole::Session::done);
+#else
+    disconnect(_shellProcess, &Konsole::Pty::finished, this, &Konsole::Session::done);
+#endif
 
     if (!_autoClose) {
         _userTitle = i18nc("@info:shell This session is done", "Finished");
@@ -963,7 +1067,7 @@ void Session::done(int exitCode, QProcess::ExitStatus exitStatus)
     }
 
     if (_closePerUserRequest) {
-        Q_EMIT finished();
+        Q_EMIT finished(this);
         return;
     }
 
@@ -976,10 +1080,13 @@ void Session::done(int exitCode, QProcess::ExitStatus exitStatus)
             message = i18n("Program '%1' exited with status %2.", _program, exitCode);
         }
 
-        //FIXME: See comments in Session::silenceTimerDone()
-        KNotification::event(QStringLiteral("Finished"), message , QPixmap(),
-                             QApplication::activeWindow(),
-                             KNotification::CloseWhenWidgetActivated);
+        // FIXME: See comments in Session::silenceTimerDone()
+        KNotification *notification = new KNotification(QStringLiteral("Finished"), KNotification::CloseWhenWindowActivated);
+        if (QApplication::activeWindow()) {
+            notification->setWindow(QApplication::activeWindow()->windowHandle());
+        }
+        notification->setText(message);
+        notification->sendEvent();
     }
 
     if (exitStatus != QProcess::NormalExit) {
@@ -987,11 +1094,11 @@ void Session::done(int exitCode, QProcess::ExitStatus exitStatus)
         message = i18n("Program '%1' crashed.", _program);
         terminalWarning(message);
     } else {
-        Q_EMIT finished();
+        Q_EMIT finished(this);
     }
 }
 
-Emulation* Session::emulation() const
+Emulation *Session::emulation() const
 {
     return _emulation;
 }
@@ -1006,7 +1113,7 @@ QStringList Session::environment() const
     return _environment;
 }
 
-void Session::setEnvironment(const QStringList& environment)
+void Session::setEnvironment(const QStringList &environment)
 {
     if (isReadOnly()) {
         return;
@@ -1015,7 +1122,7 @@ void Session::setEnvironment(const QStringList& environment)
     _environment = environment;
 }
 
-void Session::addEnvironmentEntry(const QString& entry)
+void Session::addEnvironmentEntry(const QString &entry)
 {
     _environment << entry;
 }
@@ -1025,12 +1132,12 @@ int Session::sessionId() const
     return _sessionId;
 }
 
-void Session::setKeyBindings(const QString& name)
+void Session::setKeyBindings(const QString &name)
 {
     _emulation->setKeyBindings(name);
 }
 
-void Session::setTitle(TitleRole role , const QString& newTitle)
+void Session::setTitle(TitleRole role, const QString &newTitle)
 {
     if (title(role) != newTitle) {
         if (role == NameRole) {
@@ -1054,9 +1161,9 @@ QString Session::title(TitleRole role) const
     }
 }
 
-ProcessInfo* Session::getProcessInfo()
+ProcessInfo *Session::getProcessInfo()
 {
-    ProcessInfo* process = nullptr;
+    ProcessInfo *process = nullptr;
 
     if (isForegroundProcessActive() && updateForegroundProcessInfo()) {
         process = _foregroundProcessInfo;
@@ -1076,8 +1183,7 @@ void Session::updateSessionProcessInfo()
     // The checking for pid changing looks stupid, but it is needed
     // at the moment to workaround the problem that processId() might
     // return 0
-    if ((_sessionProcessInfo == nullptr) ||
-            (processId() != 0 && processId() != _sessionProcessInfo->pid(&ok))) {
+    if ((_sessionProcessInfo == nullptr) || (processId() != 0 && processId() != _sessionProcessInfo->pid(&ok))) {
         delete _sessionProcessInfo;
         _sessionProcessInfo = ProcessInfo::newInstance(processId());
         _sessionProcessInfo->setUserHomeDir();
@@ -1092,7 +1198,7 @@ bool Session::updateForegroundProcessInfo()
     const int foregroundPid = _shellProcess->foregroundProcessGroup();
     if (foregroundPid != _foregroundPid) {
         delete _foregroundProcessInfo;
-        _foregroundProcessInfo = ProcessInfo::newInstance(foregroundPid);
+        _foregroundProcessInfo = ProcessInfo::newInstance(foregroundPid, processId());
         _foregroundPid = foregroundPid;
     }
 
@@ -1106,7 +1212,7 @@ bool Session::updateForegroundProcessInfo()
 
 bool Session::isRemote()
 {
-    ProcessInfo* process = getProcessInfo();
+    ProcessInfo *process = getProcessInfo();
 
     bool ok = false;
     return (process->name(&ok) == QLatin1String("ssh") && ok);
@@ -1114,14 +1220,28 @@ bool Session::isRemote()
 
 QString Session::getDynamicTitle()
 {
-
-    ProcessInfo* process = getProcessInfo();
+    ProcessInfo *process = getProcessInfo();
+    std::unique_ptr<SSHProcessInfo> sshProcess;
 
     // format tab titles using process info
     bool ok = false;
     if (process->name(&ok) == QLatin1String("ssh") && ok) {
-        SSHProcessInfo sshInfo(*process);
-        return sshInfo.format(tabTitleFormat(Session::RemoteTabTitle));
+        process->refreshArguments();
+        sshProcess = std::make_unique<SSHProcessInfo>(*process);
+    }
+
+    QString currHostName = sshProcess ? sshProcess->host() : process->localHost();
+
+    if (_currentHostName != currHostName) {
+        _currentHostName = currHostName;
+        Q_EMIT hostnameChanged(currHostName);
+    }
+
+    if (sshProcess) {
+        QString title = tabTitleFormat(Session::RemoteTabTitle);
+        title.replace(QLatin1String("%w"), userTitle());
+        title.replace(QLatin1String("%#"), QString::number(sessionId()));
+        return sshProcess->format(title);
     }
 
     /*
@@ -1141,51 +1261,110 @@ QString Session::getDynamicTitle()
      *      'bob' would be returned)
      * </li>
      * <li> %D - Replaced with the current working directory of the process. </li>
+     * <li> %h - Replaced with the local host name. <li>
+     * <li> %w - Replaced with the window title set by the shell. </li>
+     * <li> %# - Replaced with the number of the session. <li>
      * </ul>
      */
     QString title = tabTitleFormat(Session::LocalTabTitle);
     // search for and replace known marker
 
-    int UID = process->userId(&ok);
-    if(!ok) {
-        title.replace(QLatin1String("%B"), QStringLiteral("-"));
-    } else {
-        //title.replace(QLatin1String("%I"), QString::number(UID));
-        if (UID == 0) {
-            title.replace(QLatin1String("%B"), QStringLiteral("#"));
-        } else {
-            title.replace(QLatin1String("%B"), QStringLiteral("$"));
-        }
-    }
-
-
-    title.replace(QLatin1String("%u"), process->userName());
-    title.replace(QLatin1String("%h"), Konsole::ProcessInfo::localHost());
-    title.replace(QLatin1String("%n"), process->name(&ok));
-
     QString dir = _reportedWorkingUrl.toLocalFile();
-    ok = true;
+    bool dirOk = true;
     if (dir.isEmpty()) {
         // update current directory from process
         updateWorkingDirectory();
         // Previous process may have been freed in updateSessionProcessInfo()
         process = getProcessInfo();
-        dir = process->currentDir(&ok);
+        dir = process->currentDir(&dirOk);
     }
-    if(!ok) {
-        title.replace(QLatin1String("%d"), QStringLiteral("-"));
-        title.replace(QLatin1String("%D"), QStringLiteral("-"));
-    } else {
-        // allow for shortname to have the ~ as homeDir
-        const QString homeDir = process->userHomeDir();
-        if (!homeDir.isEmpty()) {
-            if (dir.startsWith(homeDir)) {
-                dir.remove(0, homeDir.length());
-                dir.prepend(QLatin1Char('~'));
-            }
+
+    int pos = 0;
+    while ((pos = title.indexOf(QLatin1Char('%'), pos)) != -1) {
+        if (pos >= title.size() - 1) {
+            break;
         }
-        title.replace(QLatin1String("%D"), dir);
-        title.replace(QLatin1String("%d"), process->formatShortDir(dir));
+
+        switch (title.at(pos + 1).toLatin1()) {
+        case 'B': {
+            int UID = process->userId(&ok);
+            if (!ok) {
+                title.replace(pos, 2, QStringLiteral("-"));
+                pos++;
+            } else {
+                // title.replace(QLatin1String("%I"), QString::number(UID));
+                if (UID == 0) {
+                    title.replace(pos, 2, QStringLiteral("#"));
+                    pos++;
+                } else {
+                    title.replace(pos, 2, QStringLiteral("$"));
+                    pos++;
+                }
+            }
+        } break;
+        case 'u': {
+            QString replacement = process->userName();
+            title.replace(pos, 2, replacement);
+            pos += replacement.size();
+        } break;
+        case 'h': {
+            QString replacement = Konsole::ProcessInfo::localHost();
+            title.replace(pos, 2, replacement);
+            pos += replacement.size();
+        } break;
+        case 'n': {
+            QString replacement = process->name(&ok);
+            title.replace(pos, 2, replacement);
+            pos += replacement.size();
+        } break;
+        case 'w': {
+            QString replacement = userTitle();
+            title.replace(pos, 2, replacement);
+            pos += replacement.size();
+        } break;
+        case '#': {
+            QString replacement = QString::number(sessionId());
+            title.replace(pos, 2, replacement);
+            pos += replacement.size();
+        } break;
+        case 'd':
+            if (!dirOk) {
+                title.replace(pos, 2, QStringLiteral("-"));
+                pos++;
+            } else {
+                // allow for shortname to have the ~ as homeDir
+                const QString homeDir = process->userHomeDir();
+                if (!homeDir.isEmpty()) {
+                    if (dir.startsWith(homeDir)) {
+                        dir.remove(0, homeDir.length());
+                        dir.prepend(QLatin1Char('~'));
+                    }
+                }
+                const QString replacement = process->formatShortDir(dir);
+                title.replace(pos, 2, replacement);
+                pos += replacement.size();
+            }
+            break;
+        case 'D':
+            if (!dirOk) {
+                title.replace(pos, 2, QStringLiteral("-"));
+                pos++;
+            } else {
+                // allow for shortname to have the ~ as homeDir
+                const QString homeDir = process->userHomeDir();
+                if (!homeDir.isEmpty()) {
+                    if (dir.startsWith(homeDir)) {
+                        dir.remove(0, homeDir.length());
+                        dir.prepend(QLatin1Char('~'));
+                    }
+                }
+                title.replace(pos, 2, dir);
+                pos += dir.size();
+            }
+            break;
+        default:
+            pos++;
+        }
     }
 
     return title;
@@ -1204,7 +1383,7 @@ QUrl Session::getUrl()
         bool ok = false;
 
         // check if foreground process is bookmark-able
-        if (isForegroundProcessActive() && _foregroundProcessInfo->isValid()) {
+        if (isForegroundProcessActive() && updateForegroundProcessInfo() && _foregroundProcessInfo->isValid()) {
             // for remote connections, save the user and host
             // bright ideas to get the directory at the other end are welcome :)
             if (_foregroundProcessInfo->name(&ok) == QLatin1String("ssh") && ok) {
@@ -1237,7 +1416,7 @@ QUrl Session::getUrl()
     return QUrl::fromLocalFile(path);
 }
 
-void Session::setIconName(const QString& iconName)
+void Session::setIconName(const QString &iconName)
 {
     if (iconName != _iconName) {
         _iconName = iconName;
@@ -1245,7 +1424,7 @@ void Session::setIconName(const QString& iconName)
     }
 }
 
-void Session::setIconText(const QString& iconText)
+void Session::setIconText(const QString &iconText)
 {
     _iconText = iconText;
 }
@@ -1260,12 +1439,12 @@ QString Session::iconText() const
     return _iconText;
 }
 
-void Session::setHistoryType(const HistoryType& hType)
+void Session::setHistoryType(const HistoryType &hType)
 {
     _emulation->setHistory(hType);
 }
 
-const HistoryType& Session::historyType() const
+const HistoryType &Session::historyType() const
 {
     return _emulation->history();
 }
@@ -1285,13 +1464,25 @@ QString Session::program() const
     return _program;
 }
 
+bool Session::isMonitorPrompt() const
+{
+    return _monitorPrompt;
+}
 bool Session::isMonitorActivity() const
 {
     return _monitorActivity;
 }
-bool Session::isMonitorSilence()  const
+bool Session::isMonitorSilence() const
 {
     return _monitorSilence;
+}
+
+void Session::setMonitorPrompt(bool monitor)
+{
+    if (_monitorPrompt == monitor) {
+        return;
+    }
+    _monitorPrompt = monitor;
 }
 
 void Session::setMonitorActivity(bool monitor)
@@ -1300,7 +1491,7 @@ void Session::setMonitorActivity(bool monitor)
         return;
     }
 
-    _monitorActivity  = monitor;
+    _monitorActivity = monitor;
     _notifiedActivity = false;
 
     // This timer is meaningful only after activity has been notified
@@ -1391,7 +1582,7 @@ void Session::cancelZModem()
     _zmodemBusy = false;
 }
 
-void Session::startZModem(const QString& zmodem, const QString& dir, const QStringList& list)
+void Session::startZModem(const QString &zmodem, const QString &dir, const QStringList &list)
 {
     _zmodemBusy = true;
     _zmodemProc = new KProcess();
@@ -1405,18 +1596,14 @@ void Session::startZModem(const QString& zmodem, const QString& dir, const QStri
 
     connect(_zmodemProc, &KProcess::readyReadStandardOutput, this, &Konsole::Session::zmodemReadAndSendBlock);
     connect(_zmodemProc, &KProcess::readyReadStandardError, this, &Konsole::Session::zmodemReadStatus);
-    connect(_zmodemProc,
-            QOverload<int,QProcess::ExitStatus>::of(&KProcess::finished),
-            this, &Konsole::Session::zmodemFinished);
+    connect(_zmodemProc, &KProcess::finished, this, &Konsole::Session::zmodemFinished);
 
     _zmodemProc->start();
 
-    disconnect(_shellProcess, &Konsole::Pty::receivedData,
-               this, &Konsole::Session::onReceiveBlock);
+    disconnect(_shellProcess, &Konsole::Pty::receivedData, this, &Konsole::Session::onReceiveBlock);
     connect(_shellProcess, &Konsole::Pty::receivedData, this, &Konsole::Session::zmodemReceiveBlock);
 
-    _zmodemProgress = new ZModemDialog(QApplication::activeWindow(), false,
-                                       i18n("ZModem Progress"));
+    _zmodemProgress = new ZModemDialog(QApplication::activeWindow(), false, i18n("ZModem Progress"));
 
     connect(_zmodemProgress, &Konsole::ZModemDialog::zmodemCancel, this, &Konsole::Session::zmodemFinished);
 
@@ -1428,7 +1615,7 @@ void Session::zmodemReadAndSendBlock()
     _zmodemProc->setReadChannel(QProcess::StandardOutput);
     QByteArray data = _zmodemProc->read(ZMODEM_BUFFER_SIZE);
 
-    while (data.count() != 0) {
+    while (!data.isEmpty()) {
         _shellProcess->sendData(data);
         data = _zmodemProc->read(ZMODEM_BUFFER_SIZE);
     }
@@ -1457,7 +1644,7 @@ void Session::zmodemReadStatus()
     }
 }
 
-void Session::zmodemReceiveBlock(const char* data, int len)
+void Session::zmodemReceiveBlock(const char *data, int len)
 {
     static int steps = 0;
     QByteArray bytes(data, len);
@@ -1479,13 +1666,12 @@ void Session::zmodemFinished()
        user1Clicked() will recursively invoke this function again
        when the KProcess is deleted! */
     if (_zmodemProc != nullptr) {
-        KProcess* process = _zmodemProc;
-        _zmodemProc = nullptr;   // Set _zmodemProc to 0 avoid recursive invocations!
+        KProcess *process = _zmodemProc;
+        _zmodemProc = nullptr; // Set _zmodemProc to 0 avoid recursive invocations!
         _zmodemBusy = false;
-        delete process;    // Now, the KProcess may be disposed safely.
+        delete process; // Now, the KProcess may be disposed safely.
 
-        disconnect(_shellProcess, &Konsole::Pty::receivedData,
-                   this , &Konsole::Session::zmodemReceiveBlock);
+        disconnect(_shellProcess, &Konsole::Pty::receivedData, this, &Konsole::Session::zmodemReceiveBlock);
         connect(_shellProcess, &Konsole::Pty::receivedData, this, &Konsole::Session::onReceiveBlock);
 
         _shellProcess->sendData(QByteArrayLiteral("\030\030\030\030")); // Abort
@@ -1494,7 +1680,7 @@ void Session::zmodemFinished()
     }
 }
 
-void Session::onReceiveBlock(const char* buf, int len)
+void Session::onReceiveBlock(const char *buf, int len)
 {
     handleActivity();
     _emulation->receiveData(buf, len);
@@ -1505,7 +1691,7 @@ QSize Session::size()
     return _emulation->imageSize();
 }
 
-void Session::setSize(const QSize& size)
+void Session::setSize(const QSize &size)
 {
     if ((size.width() <= 1) || (size.height() <= 1)) {
         return;
@@ -1519,7 +1705,7 @@ QSize Session::preferredSize() const
     return _preferredSize;
 }
 
-void Session::setPreferredSize(const QSize& size)
+void Session::setPreferredSize(const QSize &size)
 {
     _preferredSize = size;
 }
@@ -1529,7 +1715,7 @@ int Session::processId() const
     return _shellProcess->processId();
 }
 
-void Session::setTitle(int role , const QString& title)
+void Session::setTitle(int role, const QString &title)
 {
     switch (role) {
     case 0:
@@ -1559,7 +1745,7 @@ QString Session::title(int role) const
     }
 }
 
-void Session::setTabTitleFormat(int context , const QString& format)
+void Session::setTabTitleFormat(int context, const QString &format)
 {
     switch (context) {
     case 0:
@@ -1600,7 +1786,7 @@ void Session::setHistorySize(int lines)
 
 int Session::historySize() const
 {
-    const HistoryType& currentHistory = historyType();
+    const HistoryType &currentHistory = historyType();
 
     if (currentHistory.isEnabled()) {
         if (currentHistory.isUnlimited()) {
@@ -1620,12 +1806,147 @@ QString Session::profile()
 
 void Session::setProfile(const QString &profileName)
 {
-  const QList<Profile::Ptr> profiles = ProfileManager::instance()->allProfiles();
-  for (const Profile::Ptr &profile : profiles) {
-    if (profile->name() == profileName) {
-      SessionManager::instance()->setSessionProfile(this, profile);
+    const QList<Profile::Ptr> profiles = ProfileManager::instance()->allProfiles();
+    for (const Profile::Ptr &profile : profiles) {
+        if (profile->name() == profileName) {
+            SessionManager::instance()->setSessionProfile(this, profile);
+        }
     }
-  }
+}
+
+bool Session::copyInputToAllSessions()
+{
+    if (auto c = controller()) {
+        c->copyInputActions()->setCurrentItem(SessionController::CopyInputToAllTabsMode);
+        c->copyInputToAllTabs();
+        return true;
+    }
+
+    return false;
+}
+
+bool Session::copyInputToSessions(QList<int> sessionIds)
+{
+    if (auto c = controller()) {
+        auto sessions = new QList<Session *>();
+        c->copyInputActions()->setCurrentItem(SessionController::CopyInputToSelectedTabsMode);
+
+        for (auto sessionId : sessionIds) {
+            if (auto session = SessionManager::instance()->idToSession(sessionId))
+                sessions->append(session);
+            else
+                return false;
+        }
+
+        c->copyInputToSelectedTabs(sessions);
+        return true;
+    }
+
+    return false;
+}
+
+bool Session::copyInputToNone()
+{
+    if (auto c = controller()) {
+        c->copyInputActions()->setCurrentItem(SessionController::CopyInputToNoneMode);
+        c->copyInputToNone();
+        return true;
+    } else
+        return false;
+}
+
+QList<int> Session::copyingSessions()
+{
+    if (auto c = controller()) {
+        if (auto copyToGroup = c->copyToGroup()) {
+            QList<int> sessionIds;
+
+            for (auto session : copyToGroup->sessions()) {
+                sessionIds.append(session->sessionId());
+            }
+
+            sessionIds.removeAll(sessionId());
+            return sessionIds;
+        }
+    }
+
+    return QList<int>();
+}
+
+QList<int> Session::feederSessions()
+{
+    QList<int> feeders;
+
+    for (auto session : SessionManager::instance()->sessions()) {
+        if (session->copyingSessions().contains(sessionId()) && !feeders.contains(session->sessionId())) {
+            feeders.append(session->sessionId());
+        }
+    }
+
+    feeders.removeAll(sessionId());
+    return feeders;
+}
+
+QString Session::getAllDisplayedText(bool removeTrailingEmptyLines)
+{
+    return getAllDisplayedTextList(removeTrailingEmptyLines).join(QLatin1Char('\n'));
+}
+
+QStringList Session::getAllDisplayedTextList(bool removeTrailingEmptyLines)
+{
+    auto screenWindow = _views.at(0)->screenWindow();
+    if (removeTrailingEmptyLines) {
+        auto lineproperties = screenWindow->getLineProperties();
+        int lastNonemptyLine = screenWindow->windowLines();
+
+        for (int i = lineproperties.size() - 1; i >= 0; --i) {
+            if (lineproperties[i].length > 0) {
+                lastNonemptyLine = i;
+                break;
+            }
+        }
+
+        return getDisplayedTextList(0, lastNonemptyLine);
+    } else {
+        return getDisplayedTextList(0, screenWindow->windowLines() - 1);
+    }
+}
+
+QString Session::getDisplayedText(int startLineOffset, int endLineOffset)
+{
+    return getDisplayedTextList(startLineOffset, endLineOffset).join(QLatin1Char('\n'));
+}
+
+QStringList Session::getDisplayedTextList(int startLineOffset, int endLineOffset)
+{
+    auto screenWindow = _views.at(0)->screenWindow();
+
+    if (startLineOffset < 0 || endLineOffset >= screenWindow->windowLines() || startLineOffset > endLineOffset) {
+        return QStringList();
+    }
+
+    QStringList list;
+    QTextStream stream;
+    PlainTextDecoder decoder;
+    int screenTopLineIndex = screenWindow->currentLine();
+    int startLine = startLineOffset + screenTopLineIndex;
+    int endLine = endLineOffset + screenTopLineIndex;
+
+    for (int currLine = startLine; currLine <= endLine; ++currLine) {
+        QString lineContent;
+        stream.setString(&lineContent, QIODevice::ReadWrite);
+        decoder.begin(&stream);
+        screenWindow->screen()->writeLinesToStream(&decoder, currLine, currLine);
+        decoder.end();
+
+        if (lineContent.back() == QLatin1Char('\n')) {
+            lineContent.removeLast();
+        }
+
+        list.append(lineContent);
+    }
+
+    return list;
 }
 
 int Session::foregroundProcessId()
@@ -1643,12 +1964,20 @@ int Session::foregroundProcessId()
 
 bool Session::isForegroundProcessActive()
 {
-    // foreground process info is always updated after this
+    const auto pid = processId();
+    const auto fgid = _shellProcess->foregroundProcessGroup();
+
+    // On FreeBSD, after exiting the shell, the foreground GID is
+    // an invalid value, and the "shell" PID is 0. Those are not equal,
+    // so the check below would return true.
+    if (pid == 0) {
+        return false;
+    }
 
     // This check is wrong when Konsole is started with '-e cmd'
     // as there will only be one process.
     // See BKO 134581 for no popup when closing session
-    return (processId() != _shellProcess->foregroundProcessGroup());
+    return (pid != fgid);
 }
 
 QString Session::foregroundProcessName()
@@ -1666,17 +1995,17 @@ QString Session::foregroundProcessName()
     return name;
 }
 
-void Session::saveSession(KConfigGroup& group)
+void Session::saveSession(KConfigGroup &group)
 {
     group.writePathEntry("WorkingDir", currentWorkingDirectory());
-    group.writeEntry("LocalTab",       tabTitleFormat(LocalTabTitle));
-    group.writeEntry("RemoteTab",      tabTitleFormat(RemoteTabTitle));
-    group.writeEntry("TabColor",       color().isValid() ? color().name(QColor::HexArgb) : QString());
-    group.writeEntry("SessionGuid",    _uniqueIdentifier.toString());
-    group.writeEntry("Encoding",       QString::fromUtf8(codec()));
+    group.writeEntry("LocalTab", tabTitleFormat(LocalTabTitle));
+    group.writeEntry("RemoteTab", tabTitleFormat(RemoteTabTitle));
+    group.writeEntry("TabColor", color().isValid() ? color().name(QColor::HexArgb) : QString());
+    group.writeEntry("SessionGuid", _uniqueIdentifier.toString());
+    group.writeEntry("Encoding", QString::fromUtf8(codec()));
 }
 
-void Session::restoreSession(KConfigGroup& group)
+void Session::restoreSession(KConfigGroup &group)
 {
     QString value;
 
@@ -1706,7 +2035,7 @@ void Session::restoreSession(KConfigGroup& group)
     }
 }
 
-QString Session::validDirectory(const QString& dir) const
+QString Session::validDirectory(const QString &dir) const
 {
     QString validDir = dir;
     if (validDir.isEmpty()) {
@@ -1714,7 +2043,9 @@ QString Session::validDirectory(const QString& dir) const
     }
 
     const QFileInfo fi(validDir);
-    if (!fi.exists() || !fi.isDir()) {
+    // If the directory does not exist, is not a directory, or is not accessible,
+    // use the home directory as a fallback.
+    if (!fi.exists() || !fi.isDir() || !fi.isReadable() || !fi.isExecutable()) {
         validDir = QDir::homePath();
     }
 
@@ -1723,7 +2054,7 @@ QString Session::validDirectory(const QString& dir) const
 
 void Session::setPendingNotification(Session::Notification notification, bool enable)
 {
-    if(enable != _activeNotifications.testFlag(notification)) {
+    if (enable != _activeNotifications.testFlag(notification)) {
         _activeNotifications.setFlag(notification, enable);
         Q_EMIT notificationsChanged(notification, enable);
     }
@@ -1734,11 +2065,25 @@ void Session::handleActivity()
     // TODO: should this hardcoded interval be user configurable?
     const int activityMaskInSeconds = 15;
 
+    TerminalDisplay *view = nullptr;
+    if (!_views.isEmpty()) {
+        view = _views.first();
+    }
+
     if (_monitorActivity && !_notifiedActivity) {
-        KNotification::event(hasFocus() ? QStringLiteral("Activity") : QStringLiteral("ActivityHidden"),
-                             i18n("Activity in '%1' (Session '%2')", _displayTitle, _nameTitle), QPixmap(),
-                             QApplication::activeWindow(),
-                             KNotification::CloseWhenWidgetActivated);
+        KNotification *notification =
+            new KNotification(hasFocus() ? QStringLiteral("Activity") : QStringLiteral("ActivityHidden"), KNotification::CloseWhenWindowActivated);
+        notification->setWindow(view->windowHandle());
+        notification->setText(i18n("Activity in '%1' (Session '%2')", _displayTitle, _nameTitle));
+        auto action = notification->addDefaultAction(i18n("Show session"));
+        connect(action, &KNotificationAction::activated, this, [view, notification]() {
+            view->notificationClicked(notification->xdgActivationToken());
+        });
+        notification->sendEvent();
+
+        if (view->sessionController()->isMonitorOnce()) {
+            view->sessionController()->actionCollection()->action(QStringLiteral("monitor-activity"))->setChecked(false);
+        }
 
         // mask activity notification for a while to avoid flooding
         _notifiedActivity = true;
@@ -1770,9 +2115,24 @@ void Session::setReadOnly(bool readOnly)
         Q_EMIT readOnlyChanged();
     }
 }
+bool Session::getSelectMode() const
+{
+    return _selectMode;
+}
+
+void Session::setSelectMode(bool mode)
+{
+    if (_selectMode != mode) {
+        _selectMode = mode;
+    }
+}
 
 void Session::setColor(const QColor &color)
 {
+    if (_tabColor == color) {
+        return;
+    }
+
     _tabColor = color;
     Q_EMIT sessionAttributeChanged();
 }
@@ -1781,3 +2141,13 @@ QColor Session::color() const
 {
     return _tabColor;
 }
+
+SessionController *Session::controller()
+{
+    if (!_views.isEmpty())
+        return _views.first()->sessionController();
+
+    return nullptr;
+}
+
+#include "moc_Session.cpp"

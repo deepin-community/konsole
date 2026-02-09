@@ -8,82 +8,102 @@
 // Own
 #include "Screen.h"
 
+#include "config-konsole.h"
+
 // Qt
-#include <QSet>
+#include <QFile>
 #include <QTextStream>
 
 // Konsole decoders
-#include <PlainTextDecoder.h>
 #include <HTMLDecoder.h>
+#include <PlainTextDecoder.h>
 
-#include "terminalDisplay/TerminalDisplay.h"
-#include "session/SessionController.h"
 #include "session/Session.h"
-#include "session/SessionManager.h"
+#include "session/SessionController.h"
+#include "terminalDisplay/TerminalDisplay.h"
+#include "terminalDisplay/TerminalFonts.h"
 
-#include "history/HistoryType.h"
-#include "history/HistoryScrollNone.h"
-#include "characters/ExtendedCharTable.h"
-#include "profile/Profile.h"
-#include "profile/ProfileManager.h"
 #include "EscapeSequenceUrlExtractor.h"
+#include "characters/ExtendedCharTable.h"
+#include "history/HistoryScrollNone.h"
+#include "history/HistoryType.h"
+
+#if HAVE_MALLOC_TRIM
+// For malloc_trim, which is a GNU extension
+extern "C" {
+#include <malloc.h>
+}
+#endif
 
 using namespace Konsole;
 
-//Macro to convert x,y position on screen to position within an image.
+// Macro to convert x,y position on screen to position within an image.
 //
-//Originally the image was stored as one large contiguous block of
-//memory, so a position within the image could be represented as an
-//offset from the beginning of the block.  For efficiency reasons this
-//is no longer the case.
-//Many internal parts of this class still use this representation for parameters and so on,
-//notably moveImage() and clearImage().
-//This macro converts from an X,Y position into an image offset.
+// Originally the image was stored as one large contiguous block of
+// memory, so a position within the image could be represented as an
+// offset from the beginning of the block.  For efficiency reasons this
+// is no longer the case.
+// Many internal parts of this class still use this representation for parameters and so on,
+// notably moveImage() and clearImage().
+// This macro converts from an X,Y position into an image offset.
 #ifndef loc
-#define loc(X,Y) ((Y)*_columns+(X))
+#define loc(X, Y) ((Y)*_columns + (X))
 #endif
 
 const Character Screen::DefaultChar = Character(' ',
-                                      CharacterColor(COLOR_SPACE_DEFAULT, DEFAULT_FORE_COLOR),
-                                      CharacterColor(COLOR_SPACE_DEFAULT, DEFAULT_BACK_COLOR),
-                                      DEFAULT_RENDITION,
-                                      false);
+                                                CharacterColor(COLOR_SPACE_DEFAULT, DEFAULT_FORE_COLOR),
+                                                CharacterColor(COLOR_SPACE_DEFAULT, DEFAULT_BACK_COLOR),
+                                                DEFAULT_RENDITION | RE_TRANSPARENT,
+                                                0);
+const Character Screen::VisibleChar =
+    Character(' ', CharacterColor(COLOR_SPACE_DEFAULT, DEFAULT_FORE_COLOR), CharacterColor(COLOR_SPACE_DEFAULT, DEFAULT_BACK_COLOR), DEFAULT_RENDITION, 0);
 
-Screen::Screen(int lines, int columns):
-    _currentTerminalDisplay(nullptr),
-    _lines(lines),
-    _columns(columns),
-    _screenLines(_lines + 1),
-    _screenLinesSize(_lines),
-    _scrolledLines(0),
-    _lastScrolledRegion(QRect()),
-    _droppedLines(0),
-    _oldTotalLines(0),
-    _isResize(false),
-    _enableReflowLines(false),
-    _lineProperties(_lines + 1),
-    _history(std::make_unique<HistoryScrollNone>()),
-    _cuX(0),
-    _cuY(0),
-    _currentForeground(CharacterColor()),
-    _currentBackground(CharacterColor()),
-    _currentRendition(DEFAULT_RENDITION),
-    _topMargin(0),
-    _bottomMargin(0),
-    _tabStops(QBitArray()),
-    _selBegin(0),
-    _selTopLeft(0),
-    _selBottomRight(0),
-    _blockSelectionMode(false),
-    _effectiveForeground(CharacterColor()),
-    _effectiveBackground(CharacterColor()),
-    _effectiveRendition(DEFAULT_RENDITION),
-    _lastPos(-1),
-    _lastDrawnChar(0),
-    _escapeSequenceUrlExtractor(std::make_unique<EscapeSequenceUrlExtractor>())
+Screen::Screen(int lines, int columns)
+    : _currentTerminalDisplay(nullptr)
+    , _lines(lines)
+    , _columns(columns)
+    , _screenLines(_lines + 1)
+    , _screenLinesSize(_lines)
+    , _scrolledLines(0)
+    , _lastScrolledRegion(QRect())
+    , _droppedLines(0)
+    , _fastDroppedLines(0)
+    , _oldTotalLines(0)
+    , _isResize(false)
+    , _enableReflowLines(false)
+    , _lineProperties(_lines + 1)
+    , _history(std::make_unique<HistoryScrollNone>())
+    , _cuX(0)
+    , _cuY(0)
+    , _currentForeground(CharacterColor())
+    , _currentBackground(CharacterColor())
+    , _currentRendition({DEFAULT_RENDITION})
+    , _ulColorQueueStart(0)
+    , _ulColorQueueEnd(0)
+    , _currentULColor(0)
+    , _topMargin(0)
+    , _bottomMargin(0)
+    , _replMode(REPL_None)
+    , _hasRepl(false)
+    , _replHadOutput(false)
+    , _replLastOutputStart(std::pair(-1, -1))
+    , _tabStops(QBitArray())
+    , _selBegin(0)
+    , _selTopLeft(0)
+    , _selBottomRight(0)
+    , _blockSelectionMode(false)
+    , _effectiveForeground(CharacterColor())
+    , _effectiveBackground(CharacterColor())
+    , _effectiveRendition({DEFAULT_RENDITION})
+    , _lastPos(-1)
+    , _lastDrawnChar(0)
+    , _escapeSequenceUrlExtractor(nullptr)
+    , _ignoreWcWidth(false)
 {
-    _escapeSequenceUrlExtractor->setScreen(this);
-    std::fill(_lineProperties.begin(), _lineProperties.end(), LINE_DEFAULT);
+    std::fill(_lineProperties.begin(), _lineProperties.end(), LineProperty());
+
+    _graphicsPlacements = std::vector<std::unique_ptr<TerminalGraphicsPlacement_t>>();
+    _hasGraphics = false;
 
     initTabStops();
     clearSelection();
@@ -99,6 +119,7 @@ void Screen::cursorUp(int n)
         n = 1; // Default
     }
     const int stop = _cuY < _topMargin ? 0 : _topMargin;
+    _cuX = qMin(getScreenLineColumns(_cuY) - 1, _cuX); // nowrap!
     _cuY = qMax(stop, _cuY - n);
 }
 
@@ -106,12 +127,13 @@ void Screen::cursorDown(int n)
 //=CUD
 {
     if (n < 1) {
-       n = 1; // Default
+        n = 1; // Default
     }
     if (n > MAX_SCREEN_ARGUMENT) {
         n = MAX_SCREEN_ARGUMENT;
     }
     const int stop = _cuY > _bottomMargin ? _lines - 1 : _bottomMargin;
+    _cuX = qMin(getScreenLineColumns(_cuY) - 1, _cuX); // nowrap!
     _cuY = qMin(stop, _cuY + n);
 }
 
@@ -121,6 +143,7 @@ void Screen::cursorLeft(int n)
     if (n < 1) {
         n = 1; // Default
     }
+    _cuX = qMin(getScreenLineColumns(_cuY) - 1, _cuX); // nowrap!
     _cuX = qMax(0, _cuX - n);
 }
 
@@ -134,7 +157,8 @@ void Screen::cursorNextLine(int n)
         n = MAX_SCREEN_ARGUMENT;
     }
     _cuX = 0;
-    _cuY = qMin(_cuY + n, _lines - 1);
+    const int stop = _cuY > _bottomMargin ? _lines - 1 : _bottomMargin;
+    _cuY = qMin(stop, _cuY + n);
 }
 
 void Screen::cursorPreviousLine(int n)
@@ -144,7 +168,8 @@ void Screen::cursorPreviousLine(int n)
         n = 1; // Default
     }
     _cuX = 0;
-    _cuY = qMax(0, _cuY - n);
+    const int stop = _cuY < _topMargin ? 0 : _topMargin;
+    _cuY = qMax(stop, _cuY - n);
 }
 
 void Screen::cursorRight(int n)
@@ -159,20 +184,131 @@ void Screen::cursorRight(int n)
     _cuX = qMin(getScreenLineColumns(_cuY) - 1, _cuX + n);
 }
 
+void Screen::initSelCursor()
+{
+    _selCuX = _cuX;
+    _selCuY = _cuY;
+}
+
+int Screen::selCursorUp(int n)
+{
+    if (n == 0) {
+        // Half page
+        n = _lines / 2;
+    } else if (n == -1) {
+        // Full page
+        n = _lines;
+    } else if (n == -2) {
+        // First line
+        n = _selCuY + _history->getLines();
+    }
+    _selCuY = qMax(-_history->getLines(), _selCuY - n);
+    return _selCuY;
+}
+
+int Screen::selCursorDown(int n)
+{
+    if (n == 0) {
+        // Half page
+        n = _lines / 2;
+    } else if (n == -1) {
+        // Full page
+        n = _lines;
+    } else if (n == -2) {
+        // Last line
+        n = _lines - 1 - _selCuY;
+    }
+    _selCuY = qMin(_lines - 1, _selCuY + n);
+    return _selCuY;
+}
+
+int Screen::selCursorLeft(int n)
+{
+    if (n == 0) {
+        // Home
+        n = _selCuX;
+    }
+    if (_selCuX >= n) {
+        _selCuX -= n;
+    } else {
+        if (_selCuY > -_history->getLines()) {
+            _selCuY -= 1;
+            _selCuX = qMax(_columns - n + _selCuX, 0);
+        } else {
+            _selCuX = 0;
+        }
+    }
+    return _selCuY;
+}
+
+int Screen::selCursorRight(int n)
+{
+    if (n == 0) {
+        // End
+        n = _columns - _selCuX - 1;
+    }
+    if (_selCuX + n < _columns) {
+        _selCuX += n;
+    } else {
+        if (_selCuY < _lines - 1) {
+            _selCuY += 1;
+            _selCuX = qMin(n + _selCuX - _columns, _columns - 1);
+        } else {
+            _selCuX = _columns - 1;
+        }
+    }
+    return _selCuY;
+}
+
+int Screen::selSetSelectionStart(int mode)
+{
+    // mode: 0 = character selection
+    //       1 = line selection
+    int x = _selCuX;
+    if (mode == 1) {
+        x = 0;
+    }
+    setSelectionStart(x, _selCuY + _history->getLines(), false);
+    return 0;
+}
+
+int Screen::selSetSelectionEnd(int mode)
+{
+    int y = _selCuY + _history->getLines();
+    int x = _selCuX;
+    if (mode == 1) {
+        int l = _selBegin / _columns;
+        if (y < l) {
+            if (_selBegin % _columns == 0) {
+                setSelectionStart(_columns - 1, l, false);
+            }
+            x = 0;
+        } else {
+            x = _columns - 1;
+            if (_selBegin % _columns != 0) {
+                setSelectionStart(0, l, false);
+            }
+        }
+    }
+    setSelectionEnd(x, y, false);
+    Q_EMIT _currentTerminalDisplay->screenWindow()->selectionChanged();
+    return 0;
+}
+
 void Screen::setMargins(int top, int bot)
 //=STBM
 {
     if (top < 1) {
-        top = 1;      // Default
+        top = 1; // Default
     }
     if (bot < 1) {
-        bot = _lines;  // Default
+        bot = _lines; // Default
     }
-    top = top - 1;              // Adjust to internal lineno
-    bot = bot - 1;              // Adjust to internal lineno
+    top = top - 1; // Adjust to internal lineno
+    bot = bot - 1; // Adjust to internal lineno
     if (!(0 <= top && top < bot && bot < _lines)) {
-        //Debug()<<" setRegion("<<top<<","<<bot<<") : bad range.";
-        return;                   // Default error action: ignore
+        // Debug()<<" setRegion("<<top<<","<<bot<<") : bad range.";
+        return; // Default error action: ignore
     }
     _topMargin = top;
     _bottomMargin = bot;
@@ -212,6 +348,7 @@ void Screen::reverseIndex()
 void Screen::nextLine()
 //=NEL
 {
+    _lineProperties[_cuY].length = _cuX;
     toStartOfLine();
     index();
 }
@@ -226,6 +363,26 @@ void Screen::eraseChars(int n)
     }
     const int p = qBound(0, _cuX + n - 1, _columns - 1);
     clearImage(loc(_cuX, _cuY), loc(p, _cuY), ' ', false);
+}
+
+void Screen::eraseBlock(int y, int x, int height, int width)
+{
+    width = qBound(0, width, _columns - x - 1);
+    int endCol = x + width;
+    height = qBound(0, height, _lines - y - 1);
+    Character chr(' ', CharacterColor(COLOR_SPACE_DEFAULT, DEFAULT_FORE_COLOR), CharacterColor(COLOR_SPACE_DEFAULT, DEFAULT_BACK_COLOR), RE_TRANSPARENT, 0);
+    for (int row = y; row < y + height; row++) {
+        QVector<Character> &line = _screenLines[row];
+        if (line.size() < endCol + 1) {
+            line.resize(endCol + 1);
+        }
+        if (endCol == _columns - 1) {
+            line.resize(endCol + 1);
+        }
+        if (x <= endCol) {
+            std::fill(line.begin() + x, line.begin() + (endCol + 1), chr);
+        }
+    }
 }
 
 void Screen::deleteChars(int n)
@@ -252,9 +409,7 @@ void Screen::deleteChars(int n)
     _screenLines[_cuY].remove(_cuX, n);
 
     // Append space(s) with current attributes
-    Character spaceWithCurrentAttrs(' ', _effectiveForeground,
-                                    _effectiveBackground,
-                                    _effectiveRendition, false);
+    Character spaceWithCurrentAttrs(' ', _effectiveForeground, _effectiveBackground, _effectiveRendition.all, 0);
 
     for (int i = 0; i < n; ++i) {
         _screenLines[_cuY].append(spaceWithCurrentAttrs);
@@ -299,6 +454,9 @@ void Screen::repeatChars(int n)
 
 void Screen::deleteLines(int n)
 {
+    if (_cuY < _topMargin) {
+        return;
+    }
     if (n < 1) {
         n = 1; // Default
     }
@@ -307,6 +465,9 @@ void Screen::deleteLines(int n)
 
 void Screen::insertLines(int n)
 {
+    if (_cuY < _topMargin) {
+        return;
+    }
     if (n < 1) {
         n = 1; // Default
     }
@@ -317,10 +478,10 @@ void Screen::setMode(int m)
 {
     _currentModes[m] = 1;
     switch (m) {
-    case MODE_Origin :
+    case MODE_Origin:
         _cuX = 0;
         _cuY = _topMargin;
-        break; //FIXME: home
+        break; // FIXME: home
     }
 }
 
@@ -328,10 +489,10 @@ void Screen::resetMode(int m)
 {
     _currentModes[m] = 0;
     switch (m) {
-    case MODE_Origin :
+    case MODE_Origin:
         _cuX = 0;
         _cuY = 0;
-        break; //FIXME: home
+        break; // FIXME: home
     }
 }
 
@@ -353,20 +514,30 @@ bool Screen::getMode(int m) const
 void Screen::saveCursor()
 {
     _savedState.cursorColumn = _cuX;
-    _savedState.cursorLine  = _cuY;
+    _savedState.cursorLine = _cuY;
     _savedState.rendition = _currentRendition;
     _savedState.foreground = _currentForeground;
     _savedState.background = _currentBackground;
+    _savedState.originMode = _currentModes[MODE_Origin];
 }
 
 void Screen::restoreCursor()
 {
-    _cuY     = qMin(_savedState.cursorLine, _lines - 1);
-    _cuX     = qMin(_savedState.cursorColumn, getScreenLineColumns(_cuY) - 1);
-    _currentRendition   = _savedState.rendition;
-    _currentForeground   = _savedState.foreground;
-    _currentBackground   = _savedState.background;
+    _cuY = qMin(_savedState.cursorLine, _lines - 1);
+    _cuX = qMin(_savedState.cursorColumn, getScreenLineColumns(_cuY) - 1);
+    _currentRendition = _savedState.rendition;
+    _currentForeground = _savedState.foreground;
+    _currentBackground = _savedState.background;
     updateEffectiveRendition();
+    _currentModes[MODE_Origin] = _savedState.originMode;
+    /* XXX: DEC STD-070 states that DECRC should make sure the cursor lies
+     * inside the scrolling region, but that behavior doesn't seem to be
+     * widespread (neither VT1xx, VT240, mlterm, vte do it, and xterm
+     * only limits the bottom margin).
+    if (getMode(MODE_Origin)) {
+        _cuY = qBound(_topMargin, _cuY, _bottomMargin);
+    }
+    */
 }
 
 int Screen::getOldTotalLines()
@@ -388,11 +559,16 @@ void Screen::setReflowLines(bool enable)
     _enableReflowLines = enable;
 }
 
+void Screen::setIgnoreWcWidth(bool ignore)
+{
+    _ignoreWcWidth = ignore;
+}
+
 /* Note that if you use these debugging functions, it will
    fail to compile on gcc 8.3.1 as of Feb 2021 due to for_each_n().
    See BKO: 432639
 
-// Debugging auxiliar functions to show what is written in screen or history
+// Debugging auxiliary functions to show what is written in screen or history
 void toDebug(const Character *s, int count, bool wrapped = false)
 {
     QString out;
@@ -432,7 +608,6 @@ void Screen::resizeImage(int new_lines, int new_columns)
     if ((new_lines == _lines) && (new_columns == _columns)) {
         return;
     }
-
     // Adjust scroll position, and fix glitches
     _oldTotalLines = getLines() + getHistLines();
     _isResize = true;
@@ -443,16 +618,22 @@ void Screen::resizeImage(int new_lines, int new_columns)
     // Check if _history need to change
     if (_enableReflowLines && new_columns != _columns && _history->getLines() && _history->getMaxLines()) {
         // Join next line from _screenLine to _history
-        while (!_screenLines.isEmpty() && _history->isWrappedLine(_history->getLines() - 1)) {
+        while (!_screenLines.empty() && _history->isWrappedLine(_history->getLines() - 1)) {
             fastAddHistLine();
             --cursorLine;
+            scrollPlacements(1);
         }
-        auto removedLines = _history->reflowLines(new_columns);
+        std::map<int, int> deltas = {};
+        auto removedLines = _history->reflowLines(new_columns, &deltas);
 
         // If _history size > max history size it will drop a line from _history.
         // We need to verify if we need to remove a URL.
-        if (removedLines) {
+        if (removedLines && _escapeSequenceUrlExtractor) {
             _escapeSequenceUrlExtractor->historyLinesRemoved(removedLines);
+        }
+
+        for (const auto &[pos, delta] : deltas) {
+            scrollPlacements(delta, INT64_MIN, pos);
         }
     }
 
@@ -463,39 +644,54 @@ void Screen::resizeImage(int new_lines, int new_columns)
             // It needs to identify the 'zsh' and calculate the new command line.
             auto sessionController = _currentTerminalDisplay->sessionController();
             auto terminal = sessionController->session()->foregroundProcessName();
-            if (terminal == QLatin1String("zsh") && cursorLine > 0 && (_lineProperties.at(cursorLine - 1) & LINE_WRAPPED) != 0) {
-                while (cursorLine + cursorLineCorrection > 0 && (_lineProperties.at(cursorLine + cursorLineCorrection - 1) & LINE_WRAPPED) != 0) {
+            if (terminal == QLatin1String("zsh")) {
+                while (cursorLine + cursorLineCorrection > 0 && (linePropertiesAt(cursorLine + cursorLineCorrection).flags.f.prompt_start) == 0) {
                     --cursorLineCorrection;
+                }
+                if (cursorLine + cursorLineCorrection > 0 && (linePropertiesAt(cursorLine + cursorLineCorrection).flags.f.prompt_start) != 0) {
+                    _lineProperties[cursorLine + cursorLineCorrection - 1].flags.f.wrapped = 0;
+                } else {
+                    cursorLineCorrection = 0;
+                    while (cursorLine + cursorLineCorrection > 0 && (linePropertiesAt(cursorLine + cursorLineCorrection - 1).flags.f.wrapped) != 0) {
+                        --cursorLineCorrection;
+                    }
                 }
             }
         }
 
-        // Analize the lines and move the data to lines below.
+        // Analyze the lines and move the data to lines below.
         int currentPos = 0;
-        while (currentPos < (cursorLine + cursorLineCorrection) && currentPos < _screenLines.count() - 1) {
+        while (currentPos < (cursorLine + cursorLineCorrection) && currentPos < (int)_screenLines.size() - 1) {
             // Join wrapped line in current position
-            if ((_lineProperties.at(currentPos) & LINE_WRAPPED) != 0) {
+            if ((_lineProperties.at(currentPos).flags.f.wrapped) != 0) {
+                auto starts = _lineProperties.at(currentPos).getStarts();
                 _screenLines[currentPos].append(_screenLines.at(currentPos + 1));
-                _screenLines.remove(currentPos + 1);
-                _lineProperties.remove(currentPos);
+                _screenLines.erase(_screenLines.begin() + currentPos + 1);
+                _lineProperties.erase(_lineProperties.begin() + currentPos);
+                _lineProperties.at(currentPos).setStarts(starts);
                 --cursorLine;
+                scrollPlacements(1, currentPos);
                 continue;
             }
 
             // Ignore whitespaces at the end of the line
             int lineSize = _screenLines.at(currentPos).size();
-            while (lineSize > 0 && QChar(_screenLines.at(currentPos).at(lineSize - 1).character).isSpace()) {
+            while (lineSize > 0 && QChar::isSpace(_screenLines.at(currentPos).at(lineSize - 1).character)) {
                 --lineSize;
             }
 
             // If need to move to line below, copy from the current line, to the next one.
-            if (lineSize > new_columns && !(_lineProperties.at(currentPos) & (LINE_DOUBLEHEIGHT_BOTTOM | LINE_DOUBLEHEIGHT_TOP))) {
+            if (lineSize > new_columns
+                && !(_lineProperties.at(currentPos).flags.f.doubleheight_bottom | _lineProperties.at(currentPos).flags.f.doubleheight_top)) {
                 auto values = _screenLines.at(currentPos).mid(new_columns);
                 _screenLines[currentPos].resize(new_columns);
-                _lineProperties.insert(currentPos + 1, _lineProperties.at(currentPos));
-                _screenLines.insert(currentPos + 1, std::move(values));
-                _lineProperties[currentPos] |= LINE_WRAPPED;
+                LineProperty newLineProperty = _lineProperties.at(currentPos);
+                newLineProperty.resetStarts();
+                _lineProperties.insert(_lineProperties.begin() + currentPos + 1, newLineProperty);
+                _screenLines.insert(_screenLines.begin() + currentPos + 1, std::move(values));
+                _lineProperties[currentPos].flags.f.wrapped = 1;
                 ++cursorLine;
+                scrollPlacements(-1, currentPos);
             }
             currentPos += 1;
         }
@@ -505,28 +701,29 @@ void Screen::resizeImage(int new_lines, int new_columns)
     while (cursorLine > new_lines - 1) {
         fastAddHistLine();
         --cursorLine;
+        scrollPlacements(1);
     }
 
     if (_enableReflowLines) {
         // Check cursor position and send from _history to _screenLines
         ImageLine histLine;
-        histLine.reserve(1024);
         while (cursorLine < oldCursorLine && _history->getLines()) {
             int histPos = _history->getLines() - 1;
             int histLineLen = _history->getLineLen(histPos);
             LineProperty lineProperty = _history->getLineProperty(histPos);
             histLine.resize(histLineLen);
             _history->getCells(histPos, 0, histLineLen, histLine.data());
-            _screenLines.insert(0, histLine);
-            _lineProperties.insert(0, lineProperty);
+            _screenLines.insert(_screenLines.begin(), std::move(histLine));
+            _lineProperties.insert(_lineProperties.begin(), lineProperty);
             _history->removeCells();
             ++cursorLine;
+            scrollPlacements(-1);
         }
     }
 
     _lineProperties.resize(new_lines + 1);
     if (_lineProperties.size() > _screenLines.size()) {
-        std::fill(_lineProperties.begin() + _screenLines.size(), _lineProperties.end(), LINE_DEFAULT);
+        std::fill(_lineProperties.begin() + _screenLines.size(), _lineProperties.end(), LineProperty());
     }
     _screenLines.resize(new_lines + 1);
 
@@ -570,19 +767,19 @@ void Screen::setDefaultMargins()
    in addition to a different color.
    */
 
-void Screen::reverseRendition(Character& p) const
+void Screen::reverseRendition(Character &p) const
 {
     CharacterColor f = p.foregroundColor;
     CharacterColor b = p.backgroundColor;
 
     p.foregroundColor = b;
-    p.backgroundColor = f; //p->r &= ~RE_TRANSPARENT;
+    p.backgroundColor = f; // p->r &= ~RE_TRANSPARENT;
 }
 
 void Screen::updateEffectiveRendition()
 {
     _effectiveRendition = _currentRendition;
-    if ((_currentRendition & RE_REVERSE) != 0) {
+    if ((_currentRendition.f.reverse) != 0) {
         _effectiveForeground = _currentBackground;
         _effectiveBackground = _currentForeground;
     } else {
@@ -590,85 +787,96 @@ void Screen::updateEffectiveRendition()
         _effectiveBackground = _currentBackground;
     }
 
-    if ((_currentRendition & RE_BOLD) != 0) {
-        if ((_currentRendition & RE_FAINT) == 0) {
+    if ((_currentRendition.f.bold) != 0) {
+        if ((_currentRendition.f.faint) == 0) {
             _effectiveForeground.setIntensive();
         }
     } else {
-        if ((_currentRendition & RE_FAINT) != 0) {
+        if ((_currentRendition.f.faint) != 0) {
             _effectiveForeground.setFaint();
         }
     }
 }
 
-void Screen::copyFromHistory(Character* dest, int startLine, int count) const
+void Screen::copyFromHistory(Character *dest, int startLine, int count) const
 {
+    const int columns = _columns;
+
     Q_ASSERT(startLine >= 0 && count > 0 && startLine + count <= _history->getLines());
 
     for (int line = startLine; line < startLine + count; ++line) {
-        const int length = qMin(_columns, _history->getLineLen(line));
-        const int destLineOffset  = (line - startLine) * _columns;
-        const int lastColumn = (_history->getLineProperty(line) & LINE_DOUBLEWIDTH) ? _columns / 2 : _columns;
+        const int length = qMin(columns, _history->getLineLen(line));
+        const int destLineOffset = (line - startLine) * columns;
+        const int lastColumn = (_history->getLineProperty(line).flags.f.doublewidth) ? columns / 2 : columns;
 
         _history->getCells(line, 0, length, dest + destLineOffset);
 
-        if (length < _columns) {
+        if (length < columns) {
             const int begin = destLineOffset + length;
-            const int end = destLineOffset + _columns;
+            const int end = destLineOffset + columns;
             std::fill(dest + begin, dest + end, Screen::DefaultChar);
         }
 
         // invert selected text
         if (_selBegin != -1) {
+            bool prevSelected = false;
             for (int column = 0; column < lastColumn; ++column) {
-                if (isSelected(column, line)) {
-                    setTextSelectionRendition(dest[destLineOffset + column]);
+                const bool selected = isSelected(column, line);
+                if (selected) {
+                    // Make sure to not mark as selected the right half of a CJK character if the left half isn't selected
+                    if (column == 0 || prevSelected || !dest[destLineOffset + column].isRightHalfOfDoubleWide())
+                        dest[destLineOffset + column].rendition.f.selected = 1;
+                    // Make sure to mark as selected the right half of a CJK character if the left half is selected
+                    if (column + 1 < lastColumn && dest[destLineOffset + column + 1].isRightHalfOfDoubleWide())
+                        dest[destLineOffset + column + 1].rendition.f.selected = 1;
                 }
+                prevSelected = selected;
             }
         }
     }
 }
 
-void Screen::copyFromScreen(Character* dest , int startLine , int count) const
+void Screen::copyFromScreen(Character *dest, int startLine, int count) const
 {
     const int endLine = startLine + count;
+    const int columns = _columns;
+    const int historyLines = _history->getLines();
 
     Q_ASSERT(startLine >= 0 && count > 0 && endLine <= _lines);
 
     for (int line = startLine; line < endLine; ++line) {
-        const int srcLineStartIndex  = line * _columns;
-        const int destLineStartIndex = (line - startLine) * _columns;
-        const int lastColumn = (line < _lineProperties.size() && _lineProperties[line] & LINE_DOUBLEWIDTH) ? _columns / 2 : _columns;
+        const int destLineOffset = (line - startLine) * columns;
+        const int lastColumn = (line < (int)_lineProperties.size() && _lineProperties[line].flags.f.doublewidth) ? columns / 2 : columns;
+        const ImageLine srcLine = _screenLines.at(line);
+        const int length = qMin(columns, srcLine.size());
 
-        for (int column = 0; column < _columns; ++column) {
-            const int srcIndex = srcLineStartIndex + column;
-            const int destIndex = destLineStartIndex + column;
+        std::copy(srcLine.cbegin(), srcLine.cbegin() + length, dest + destLineOffset);
 
-            dest[destIndex] = _screenLines.at(srcIndex / _columns).value(srcIndex % _columns, Screen::DefaultChar);
+        if (length < columns) {
+            const int begin = destLineOffset + length;
+            const int end = destLineOffset + columns;
+            std::fill(dest + begin, dest + end, Screen::DefaultChar);
+        }
 
-            if (_selBegin != -1 && isSelected(column, line + _history->getLines()) && column < lastColumn) {
-                setTextSelectionRendition(dest[destIndex]);
+        if (_selBegin != -1) {
+            bool prevSelected = false;
+            for (int column = 0; column < lastColumn; ++column) {
+                const bool selected = isSelected(column, line + historyLines);
+                if (selected) {
+                    // Make sure to not mark as selected the right half of a CJK character if the left half isn't selected
+                    if (column == 0 || prevSelected || !dest[destLineOffset + column].isRightHalfOfDoubleWide())
+                        dest[destLineOffset + column].rendition.f.selected = 1;
+                    // Make sure to mark as selected the right half of a CJK character if the left half is selected
+                    if (column + 1 < lastColumn && dest[destLineOffset + column + 1].isRightHalfOfDoubleWide())
+                        dest[destLineOffset + column + 1].rendition.f.selected = 1;
+                }
+                prevSelected = selected;
             }
         }
     }
 }
 
-void Screen::setTextSelectionRendition(Character &ch) const
-{
-    Q_ASSERT(_currentTerminalDisplay);
-
-    auto currentProfile = SessionManager::instance()->sessionProfile(_currentTerminalDisplay->session());
-    const bool isInvert = currentProfile ? currentProfile->property<bool>(Profile::InvertSelectionColors)
-                                         : false;
-
-    if (isInvert) {
-        reverseRendition(ch);
-    } else {
-        ch.rendition |= RE_BLEND_SELECTION_COLORS;
-    }
-}
-
-void Screen::getImage(Character* dest, int size, int startLine, int endLine) const
+void Screen::getImage(Character *dest, int size, int startLine, int endLine) const
 {
     Q_ASSERT(startLine >= 0);
     Q_ASSERT(endLine >= startLine && endLine < _history->getLines() + _lines);
@@ -688,9 +896,7 @@ void Screen::getImage(Character* dest, int size, int startLine, int endLine) con
 
     // copy _lines from screen buffer
     if (linesInScreenBuffer > 0) {
-        copyFromScreen(dest + linesInHistoryBuffer * _columns,
-                       startLine + linesInHistoryBuffer - _history->getLines(),
-                       linesInScreenBuffer);
+        copyFromScreen(dest + linesInHistoryBuffer * _columns, startLine + linesInHistoryBuffer - _history->getLines(), linesInScreenBuffer);
     }
 
     // invert display when in screen mode
@@ -704,11 +910,16 @@ void Screen::getImage(Character* dest, int size, int startLine, int endLine) con
     // mark the character at the current cursor position
     int cursorIndex = loc(visX, _cuY + linesInHistoryBuffer);
     if (getMode(MODE_Cursor) && cursorIndex < _columns * mergedLines) {
-        dest[cursorIndex].rendition |= RE_CURSOR;
+        dest[cursorIndex].rendition.f.cursor = 1;
+    }
+    cursorIndex = loc(_selCuX, _selCuY - startLine + _history->getLines());
+
+    if (getMode(MODE_SelectCursor) && cursorIndex >= 0 && cursorIndex < _columns * mergedLines) {
+        dest[cursorIndex].rendition.f.cursor = 1;
     }
 }
 
-QVector<LineProperty> Screen::getLineProperties(int startLine , int endLine) const
+QVector<LineProperty> Screen::getLineProperties(int startLine, int endLine) const
 {
     Q_ASSERT(startLine >= 0);
     Q_ASSERT(endLine >= startLine && endLine < _history->getLines() + _lines);
@@ -738,44 +949,66 @@ QVector<LineProperty> Screen::getLineProperties(int startLine , int endLine) con
 
 int Screen::getScreenLineColumns(const int line) const
 {
-    if (line < _lineProperties.size() && _lineProperties.at(line) & LINE_DOUBLEWIDTH) {
+    if (line < (int)_lineProperties.size() && _lineProperties.at(line).flags.f.doublewidth) {
         return _columns / 2;
     }
 
     return _columns;
 }
 
-void Screen::reset()
+void Screen::reset(bool softReset, bool preservePrompt)
 {
-    // Clear screen, but preserve the current line
-    scrollUp(0, _cuY);
-    _cuY = 0;
+    setDefaultRendition();
+
+    if (!softReset) {
+        if (preservePrompt) {
+            // Clear screen, but preserve the current line and X position
+            scrollUp(0, _cuY);
+            _cuY = 0;
+            if (_hasGraphics) {
+                delPlacements();
+                _currentTerminalDisplay->update();
+            }
+        } else {
+            clearEntireScreen();
+            _cuY = 0;
+            _cuX = 0;
+        }
+
+        resetMode(MODE_Screen); // screen not inverse
+        resetMode(MODE_NewLine);
+
+        initTabStops();
+    }
 
     _currentModes[MODE_Origin] = 0;
     _savedModes[MODE_Origin] = 0;
 
     setMode(MODE_Wrap);
-    saveMode(MODE_Wrap);      // wrap at end of margin
+    saveMode(MODE_Wrap); // wrap at end of margin
 
     resetMode(MODE_Insert);
-    saveMode(MODE_Insert);  // overstroke
+    saveMode(MODE_Insert); // overstroke
 
-    setMode(MODE_Cursor);                         // cursor visible
-    resetMode(MODE_Screen);                         // screen not inverse
-    resetMode(MODE_NewLine);
+    setMode(MODE_Cursor); // cursor visible
+    resetMode(MODE_SelectCursor);
 
     _topMargin = 0;
     _bottomMargin = _lines - 1;
 
     // Other terminal emulators reset the entire scroll history during a reset
-//    setScroll(getScroll(), false);
+    //    setScroll(getScroll(), false);
 
-    setDefaultRendition();
     saveCursor();
+
+    // DECSTR homes the saved cursor even though it doesn't home the current cursor
+    _savedState.cursorColumn = 0;
+    _savedState.cursorLine = 0;
 }
 
 void Screen::backspace()
 {
+    _cuX = qMin(getScreenLineColumns(_cuY) - 1, _cuX); // nowrap!
     _cuX = qMax(0, _cuX - 1);
 
     if (_screenLines.at(_cuY).size() < _cuX + 1) {
@@ -842,10 +1075,12 @@ void Screen::initTabStops()
 void Screen::newLine()
 {
     if (getMode(MODE_NewLine)) {
+        _lineProperties[_cuY].length = _cuX;
         toStartOfLine();
     }
 
     index();
+    _lineProperties[_cuY].counter = commandCounter;
 }
 
 void Screen::checkSelection(int from, int to)
@@ -854,7 +1089,7 @@ void Screen::checkSelection(int from, int to)
         return;
     }
     const int scr_TL = loc(0, _history->getLines());
-    //Clear entire selection if it overlaps region [from, to]
+    // Clear entire selection if it overlaps region [from, to]
     if ((_selBottomRight >= (from + scr_TL)) && (_selTopLeft <= (to + scr_TL))) {
         clearSelection();
     }
@@ -867,62 +1102,167 @@ void Screen::displayCharacter(uint c)
     // We indicate the fact that a newline has to be triggered by
     // putting the cursor one right to the last column of the screen.
 
-    int w = Character::width(c);
-
+    int w = Character::width(c, _ignoreWcWidth);
+    const QChar::Category category = QChar::category(c);
     if (w < 0) {
         // Non-printable character
         return;
-    } else if (w == 0) {
-        const QChar::Category category = QChar::category(c);
-        if (category != QChar::Mark_NonSpacing && category != QChar::Letter_Other) {
+    } else if (category == QChar::Mark_SpacingCombining || w == 0 || Character::emoji(c) || c == 0x20E3 || (_ignoreWcWidth && c == 0x00AD)) {
+        bool emoji = Character::emoji(c);
+        if (category != QChar::Mark_SpacingCombining && category != QChar::Mark_NonSpacing && category != QChar::Letter_Other && category != QChar::Other_Format
+            && !emoji && c != 0x20E3 && c != 0x00AD) {
             return;
         }
         // Find previous "real character" to try to combine with
         int charToCombineWithX = qMin(_cuX, _screenLines.at(_cuY).length());
         int charToCombineWithY = _cuY;
+        bool previousChar = true;
         do {
             if (charToCombineWithX > 0) {
                 --charToCombineWithX;
-            } else if (charToCombineWithY > 0) { // Try previous line
+            } else if (charToCombineWithY > 0 && _lineProperties.at(charToCombineWithY - 1).flags.f.wrapped) { // Try previous line
                 --charToCombineWithY;
                 charToCombineWithX = _screenLines.at(charToCombineWithY).length() - 1;
             } else {
                 // Give up
-                return;
+                previousChar = false;
+                break;
             }
 
             // Failsafe
             if (charToCombineWithX < 0) {
+                previousChar = false;
+                break;
+            }
+        } while (_screenLines.at(charToCombineWithY).at(charToCombineWithX).isRightHalfOfDoubleWide());
+
+        if (!previousChar) {
+            if (emoji) {
+                goto notcombine;
+            }
+            if (!Hangul::isHangul(c)) {
+                return;
+            } else {
+                w = 2;
+                goto notcombine;
+            }
+        }
+
+        Character &currentChar = _screenLines[charToCombineWithY][charToCombineWithX];
+
+        if (c == 0x20E3) {
+            // Combining Enclosing Keycap - only combines with presentation mode #,*,0-9
+            if ((currentChar.character != 0x23 && currentChar.character != 0x2A && (currentChar.character < '0' || currentChar.character > '9'))
+                || (currentChar.flags & EF_EMOJI_REPRESENTATION) == 0) {
+                // Is this the right thing TODO?
                 return;
             }
-        } while(!_screenLines.at(charToCombineWithY).at(charToCombineWithX).isRealCharacter);
+        }
+        if (c == 0xFE0F) {
+            currentChar.flags |= EF_EMOJI_REPRESENTATION;
+            if (charToCombineWithX == _cuX - 1) {
+                // If width was 1, change to two.
+                if (_screenLines[_cuY].size() < _cuX + 1) {
+                    _screenLines[_cuY].resize(_cuX + 1);
+                }
+                Character &ch = _screenLines[_cuY][_cuX];
+                ch.setRightHalfOfDoubleWide();
+                ch.foregroundColor = _effectiveForeground;
+                ch.backgroundColor = _effectiveBackground;
+                ch.rendition = _effectiveRendition;
+                ch.flags = setRepl(EF_UNREAL, _replMode);
+                _cuX += 1;
+            }
+            // Emoji presentation should not be included
+            // (maybe a bug in Qt? including this code point in sequences breaks emoji-zwj-sequences.txt)
+            return;
+        }
+        if (c == 0x200D) {
+            // Zero width joiner
+            currentChar.flags |= EF_EMOJI_REPRESENTATION;
+        }
+        if (c >= 0xE0020 && c <= 0xE007F) {
+            // Tags - used for some flags
+            currentChar.flags |= EF_EMOJI_REPRESENTATION;
+        }
 
-        Character& currentChar = _screenLines[charToCombineWithY][charToCombineWithX];
-        if ((currentChar.rendition & RE_EXTENDED_CHAR) == 0) {
-            const uint chars[2] = { currentChar.character, c };
-            currentChar.rendition |= RE_EXTENDED_CHAR;
-            auto extChars = [this]() { return usedExtendedChars(); };
+        if (c >= 0x1f3fb && c <= 0x1f3ff) {
+            // Emoji modifier Fitzpatrick - changes skin color
+            char32_t currentUcs4 = currentChar.character;
+            if (currentChar.rendition.f.extended == 1) {
+                ushort extendedCharLength;
+                const char32_t *oldChars = ExtendedCharTable::instance.lookupExtendedChar(currentChar.character, extendedCharLength);
+                currentUcs4 = oldChars[extendedCharLength - 1];
+            }
+            if (currentUcs4 < 0x261d || (currentUcs4 > 0x270d && currentUcs4 < 0x1efff) || currentUcs4 > 0x1faff) {
+                goto notcombine;
+            }
+            currentChar.flags |= EF_EMOJI_REPRESENTATION;
+        } else if (c >= 0x1f1e6 && c <= 0x1f1ff) {
+            // Regional indicators - flag components
+            if (currentChar.rendition.f.extended == 1 || currentChar.character < 0x1f1e6 || currentChar.character > 0x1f1ff) {
+                goto notcombine;
+            }
+            currentChar.flags |= EF_EMOJI_REPRESENTATION;
+        } else if (emoji) {
+            if (currentChar.rendition.f.extended == 0) {
+                goto notcombine;
+            }
+            ushort extendedCharLength;
+            const char32_t *oldChars = ExtendedCharTable::instance.lookupExtendedChar(currentChar.character, extendedCharLength);
+            if (oldChars[extendedCharLength - 1] != 0x200d) {
+                goto notcombine;
+            }
+        }
+
+        if (Hangul::isHangul(c) && !Hangul::combinesWith(currentChar, c)) {
+            w = 2;
+            goto notcombine;
+        }
+
+        if (currentChar.rendition.f.extended == 0) {
+            const char32_t chars[2] = {currentChar.character, c};
+            currentChar.rendition.f.extended = 1;
+            auto extChars = [this]() {
+                return usedExtendedChars();
+            };
             currentChar.character = ExtendedCharTable::instance.createExtendedChar(chars, 2, extChars);
+            if (category == QChar::Mark_SpacingCombining) {
+                // ensure current line vector has enough elements
+                if (_screenLines[_cuY].size() < _cuX + w) {
+                    _screenLines[_cuY].resize(_cuX + w);
+                }
+                Character &ch = _screenLines[_cuY][_cuX];
+                ch.setRightHalfOfDoubleWide();
+                ch.foregroundColor = _effectiveForeground;
+                ch.backgroundColor = _effectiveBackground;
+                ch.rendition = _effectiveRendition;
+                ch.flags = setRepl(EF_UNREAL, _replMode);
+                _cuX += 1;
+            }
         } else {
             ushort extendedCharLength;
-            const uint* oldChars = ExtendedCharTable::instance.lookupExtendedChar(currentChar.character, extendedCharLength);
+            const char32_t *oldChars = ExtendedCharTable::instance.lookupExtendedChar(currentChar.character, extendedCharLength);
+            Q_ASSERT(extendedCharLength > 1);
             Q_ASSERT(oldChars);
-            if (((oldChars) != nullptr) && extendedCharLength < 3) {
-                Q_ASSERT(extendedCharLength > 1);
+            if (((oldChars) != nullptr) && extendedCharLength < 10) {
                 Q_ASSERT(extendedCharLength < 65535); // redundant due to above check
-                auto chars = std::make_unique<uint[]>(extendedCharLength + 1);
+                auto chars = std::make_unique<char32_t[]>(extendedCharLength + 1);
                 std::copy_n(oldChars, extendedCharLength, chars.get());
                 chars[extendedCharLength] = c;
-                auto extChars = [this]() { return usedExtendedChars(); };
+                auto extChars = [this]() {
+                    return usedExtendedChars();
+                };
                 currentChar.character = ExtendedCharTable::instance.createExtendedChar(chars.get(), extendedCharLength + 1, extChars);
             }
         }
         return;
     }
 
+notcombine:
     if (_cuX + w > getScreenLineColumns(_cuY)) {
         if (getMode(MODE_Wrap)) {
-            _lineProperties[_cuY] = static_cast<LineProperty>(_lineProperties.at(_cuY) | LINE_WRAPPED);
+            _lineProperties[_cuY].flags.f.wrapped = 1;
             nextLine();
         } else {
             _cuX = qMax(getScreenLineColumns(_cuY) - w, 0);
@@ -930,8 +1270,7 @@ void Screen::displayCharacter(uint c)
     }
 
     // ensure current line vector has enough elements
-    if (_screenLines.at(_cuY).size() < _cuX + w) {
-        _screenLines[_cuY].reserve(_columns);
+    if (_screenLines[_cuY].size() < _cuX + w) {
         _screenLines[_cuY].resize(_cuX + w);
     }
 
@@ -944,13 +1283,25 @@ void Screen::displayCharacter(uint c)
     // check if selection is still valid.
     checkSelection(_lastPos, _lastPos);
 
-    Character& currentChar = _screenLines[_cuY][_cuX];
+    Character &currentChar = _screenLines[_cuY][_cuX];
 
     currentChar.character = c;
     currentChar.foregroundColor = _effectiveForeground;
     currentChar.backgroundColor = _effectiveBackground;
     currentChar.rendition = _effectiveRendition;
-    currentChar.isRealCharacter = true;
+    currentChar.flags = setRepl(EF_REAL, _replMode) | SetULColor(0, _currentULColor);
+    if (Character::emojiPresentation(c)) {
+        currentChar.flags |= EF_EMOJI_REPRESENTATION;
+    }
+    if (c <= '~' && c > ' ') {
+        currentChar.flags |= EF_ASCII_WORD;
+    }
+    if (c >= 0x900
+        && (c <= 0x109f || (c >= 0x1700 && c <= 0x18af) || (c >= 0x1900 && c <= 0x1aaf) || (c >= 0x1b00 && c <= 0x1c4f) || (c >= 0xa800 && c <= 0xa82f)
+            || (c >= 0xa840 && c <= 0xa95f) || (c >= 0xa980 && c <= 0xaaff) || (c >= 0xabc0 && c <= 0xabff) || (c >= 0x10a00 && c <= 0x10a5f)
+            || (c >= 0x11000 && c <= 0x11fff))) {
+        currentChar.flags |= EF_BRAHMIC_WORD;
+    }
 
     _lastDrawnChar = c;
 
@@ -963,17 +1314,26 @@ void Screen::displayCharacter(uint c)
             _screenLines[_cuY].resize(_cuX + i + 1);
         }
 
-        Character& ch = _screenLines[_cuY][_cuX + i];
-        ch.character = 0;
+        Character &ch = _screenLines[_cuY][_cuX + i];
+        ch.setRightHalfOfDoubleWide();
         ch.foregroundColor = _effectiveForeground;
         ch.backgroundColor = _effectiveBackground;
         ch.rendition = _effectiveRendition;
-        ch.isRealCharacter = false;
+        ch.flags = setRepl(EF_UNREAL, _replMode);
 
         --w;
     }
     _cuX = newCursorX;
-    _escapeSequenceUrlExtractor->appendUrlText(QChar(c));
+    if (_replMode != REPL_None && std::make_pair(_cuY, _cuX) >= _replModeEnd) {
+        _replModeEnd = std::make_pair(_cuY, _cuX);
+    }
+    if (_lineProperties[_cuY].length < _cuX) {
+        _lineProperties[_cuY].length = _cuX;
+    }
+
+    if (_escapeSequenceUrlExtractor) {
+        _escapeSequenceUrlExtractor->appendUrlText(c);
+    }
 }
 
 int Screen::scrolledLines() const
@@ -984,9 +1344,14 @@ int Screen::droppedLines() const
 {
     return _droppedLines;
 }
+int Screen::fastDroppedLines() const
+{
+    return _fastDroppedLines;
+}
 void Screen::resetDroppedLines()
 {
     _droppedLines = 0;
+    _fastDroppedLines = 0;
 }
 void Screen::resetScrolledLines()
 {
@@ -998,10 +1363,12 @@ void Screen::scrollUp(int n)
     if (n < 1) {
         n = 1; // Default
     }
-    if (_topMargin == 0) {
-        addHistLine(); // history.history
+    for (int i = 0; i < n; i++) {
+        if (_topMargin == 0) {
+            addHistLine(); // history.history
+        }
+        scrollUp(_topMargin, 1);
     }
-    scrollUp(_topMargin, n);
 }
 
 QRect Screen::lastScrolledRegion() const
@@ -1024,9 +1391,23 @@ void Screen::scrollUp(int from, int n)
     _scrolledLines -= n;
     _lastScrolledRegion = QRect(0, _topMargin, _columns - 1, (_bottomMargin - _topMargin));
 
-    //FIXME: make sure `topMargin', `bottomMargin', `from', `n' is in bounds.
+    // FIXME: make sure `topMargin', `bottomMargin', `from', `n' is in bounds.
     moveImage(loc(0, from), loc(0, from + n), loc(_columns, _bottomMargin));
     clearImage(loc(0, _bottomMargin - n + 1), loc(_columns - 1, _bottomMargin), ' ');
+    if (_hasGraphics) {
+        scrollPlacements(n);
+    }
+    _selCuY = qMax(_selCuY - n, -_history->getLines());
+    if (_replMode != REPL_None) {
+        if (_replModeStart.first > 0) {
+            _replModeStart = std::make_pair(_replModeStart.first - 1, _replModeStart.second);
+            _replModeEnd = std::make_pair(_replModeEnd.first - 1, _replModeEnd.second);
+        }
+        if (_replLastOutputStart.first > -1) {
+            _replLastOutputStart = std::make_pair(_replLastOutputStart.first - 1, _replLastOutputStart.second);
+            _replLastOutputEnd = std::make_pair(_replLastOutputEnd.first - 1, _replLastOutputEnd.second);
+        }
+    }
 }
 
 void Screen::scrollDown(int n)
@@ -1041,17 +1422,18 @@ void Screen::scrollDown(int from, int n)
 {
     _scrolledLines += n;
 
-    //FIXME: make sure `topMargin', `bottomMargin', `from', `n' is in bounds.
+    // FIXME: make sure `topMargin', `bottomMargin', `from', `n' is in bounds.
     if (n <= 0) {
         return;
     }
     if (from > _bottomMargin) {
         return;
     }
-    if (from + n > _bottomMargin) {
-        n = _bottomMargin - from;
+    if (n >= _bottomMargin + 1 - from) {
+        n = _bottomMargin + 1 - from;
+    } else {
+        moveImage(loc(0, from + n), loc(0, from), loc(_columns - 1, _bottomMargin - n));
     }
-    moveImage(loc(0, from + n), loc(0, from), loc(_columns - 1, _bottomMargin - n));
     clearImage(loc(0, from), loc(_columns - 1, from + n - 1), ' ');
 }
 
@@ -1099,9 +1481,9 @@ int Screen::getCursorY() const
 void Screen::clearImage(int loca, int loce, char c, bool resetLineRendition)
 {
     const int scr_TL = loc(0, _history->getLines());
-    //FIXME: check positions
+    // FIXME: check positions
 
-    //Clear entire selection if it overlaps region to be moved...
+    // Clear entire selection if it overlaps region to be moved...
     if ((_selBottomRight > (loca + scr_TL)) && (_selTopLeft < (loce + scr_TL))) {
         clearSelection();
     }
@@ -1109,19 +1491,36 @@ void Screen::clearImage(int loca, int loce, char c, bool resetLineRendition)
     const int topLine = loca / _columns;
     const int bottomLine = loce / _columns;
 
-    Character clearCh(uint(c), _currentForeground, _currentBackground, DEFAULT_RENDITION, false);
+    // When readline shortens text, it uses clearImage() to remove the extraneous text
+    if (_replMode != REPL_None && std::make_pair(topLine, loca % _columns) <= _replModeEnd) {
+        _replModeEnd = std::make_pair(topLine, loca % _columns);
+    }
 
-    //if the character being used to clear the area is the same as the
-    //default character, the affected _lines can simply be shrunk.
-    const bool isDefaultCh = (clearCh == Screen::DefaultChar);
+    Character clearCh(uint(c), _currentForeground, _currentBackground, DEFAULT_RENDITION, 0);
+
+    // if the character being used to clear the area is the same as the
+    // default character, the affected _lines can simply be shrunk.
+    const bool isDefaultCh = (clearCh == Screen::DefaultChar || clearCh == Screen::VisibleChar);
 
     for (int y = topLine; y <= bottomLine; ++y) {
-        _lineProperties[y] &= ~LINE_WRAPPED;
-
         const int endCol = (y == bottomLine) ? loce % _columns : _columns - 1;
         const int startCol = (y == topLine) ? loca % _columns : 0;
 
-        QVector<Character>& line = _screenLines[y];
+        if (endCol < _columns - 1 || startCol > 0) {
+            _lineProperties[y].flags.f.wrapped = 0;
+            if (_lineProperties[y].length < endCol && _lineProperties[y].length > startCol) {
+                _lineProperties[y].length = startCol;
+            }
+        } else {
+            if (resetLineRendition) {
+                _lineProperties[y] = LineProperty();
+            }
+            {
+                _lineProperties[y].flags.all &= ~(LINE_WRAPPED | LINE_PROMPT_START | LINE_INPUT_START | LINE_OUTPUT_START);
+            }
+        }
+
+        QVector<Character> &line = _screenLines[y];
 
         if (isDefaultCh && endCol == _columns - 1) {
             line.resize(startCol);
@@ -1138,10 +1537,6 @@ void Screen::clearImage(int loca, int loce, char c, bool resetLineRendition)
                 std::fill(line.begin() + startCol, line.begin() + (endCol + 1), clearCh);
             }
         }
-
-        if (resetLineRendition && startCol == 0 && endCol == _columns - 1) {
-                _lineProperties[y] &= ~(LINE_DOUBLEWIDTH | LINE_DOUBLEHEIGHT_TOP | LINE_DOUBLEHEIGHT_BOTTOM);
-        }
     }
 }
 
@@ -1151,21 +1546,35 @@ void Screen::moveImage(int dest, int sourceBegin, int sourceEnd)
 
     const int lines = (sourceEnd - sourceBegin) / _columns;
 
-    //move screen image and line properties:
-    //the source and destination areas of the image may overlap,
-    //so it matters that we do the copy in the right order -
-    //forwards if dest < sourceBegin or backwards otherwise.
+    // move screen image and line properties:
+    // the source and destination areas of the image may overlap,
+    // so it matters that we do the copy in the right order -
+    // forwards if dest < sourceBegin or backwards otherwise.
     //(search the web for 'memmove implementation' for details)
     const int destY = dest / _columns;
     const int srcY = sourceBegin / _columns;
     if (dest < sourceBegin) {
-        for (int i = 0; i <= lines; ++i) {
-            _screenLines[destY + i] = _screenLines.at(srcY + i);
-            _lineProperties[destY + i] = _lineProperties.at(srcY + i);
-        }
+        /**
+         * This is basically a left rotate.
+         *
+         * - "dest -> src" is the range of lines we want to move to the end
+         * - "lines" is the range of lines that will be rotated
+         *
+         * we take lines [destY, srcY] and move them to the end of 'lines'.
+         * Then we remove the now moved-from lines [destY, srcY].
+         *
+         * std::rotate can be used here but it is slower than this approach.
+         */
+        auto from = std::make_move_iterator(_screenLines.begin() + destY);
+        auto to = std::make_move_iterator(_screenLines.begin() + srcY);
+
+        _screenLines.insert(_screenLines.begin() + lines + srcY, from, to);
+        _screenLines.erase(_screenLines.begin() + destY, _screenLines.begin() + srcY);
+
+        std::rotate(_lineProperties.begin() + destY, _lineProperties.begin() + srcY, _lineProperties.begin() + srcY + lines);
     } else {
         for (int i = lines; i >= 0; --i) {
-            _screenLines[destY + i ] = std::move(_screenLines[srcY + i]);
+            _screenLines[destY + i] = std::move(_screenLines[srcY + i]);
             _lineProperties[destY + i] = _lineProperties.at(srcY + i);
         }
     }
@@ -1229,6 +1638,10 @@ void Screen::clearToBeginOfScreen()
 void Screen::clearEntireScreen()
 {
     clearImage(loc(0, 0), loc(_columns - 1, _lines - 1), ' ');
+    if (_hasGraphics) {
+        delPlacements();
+        _currentTerminalDisplay->update();
+    }
 }
 
 /*! fill screen with 'E'
@@ -1238,6 +1651,8 @@ void Screen::clearEntireScreen()
 void Screen::helpAlign()
 {
     clearImage(loc(0, 0), loc(_columns - 1, _lines - 1), 'E');
+    _cuY = 0;
+    _cuX = 0;
 }
 
 void Screen::clearToEndOfLine()
@@ -1257,13 +1672,19 @@ void Screen::clearEntireLine()
 
 void Screen::setRendition(RenditionFlags rendition)
 {
-    _currentRendition |= rendition;
+    _currentRendition.all |= rendition;
+    updateEffectiveRendition();
+}
+
+void Screen::setUnderlineType(int type)
+{
+    _currentRendition.f.underline = type;
     updateEffectiveRendition();
 }
 
 void Screen::resetRendition(RenditionFlags rendition)
 {
-    _currentRendition &= ~rendition;
+    _currentRendition.all &= ~rendition;
     updateEffectiveRendition();
 }
 
@@ -1271,7 +1692,8 @@ void Screen::setDefaultRendition()
 {
     setForeColor(COLOR_SPACE_DEFAULT, DEFAULT_FORE_COLOR);
     setBackColor(COLOR_SPACE_DEFAULT, DEFAULT_BACK_COLOR);
-    _currentRendition = DEFAULT_RENDITION;
+    _currentULColor = 0;
+    _currentRendition = {DEFAULT_RENDITION};
     updateEffectiveRendition();
 }
 
@@ -1297,6 +1719,31 @@ void Screen::setBackColor(int space, int color)
     }
 }
 
+void Screen::setULColor(int space, int color)
+{
+    CharacterColor col(quint8(space), color);
+    if (col.isValid()) {
+        int end = _ulColorQueueEnd;
+        if (end < _ulColorQueueStart) {
+            end += 15;
+        }
+        for (int i = _ulColorQueueStart; i < end; i++) {
+            if (col == _ulColors[i % 15]) {
+                _currentULColor = i % 15 + 1;
+                return;
+            }
+        }
+        _ulColors[_ulColorQueueEnd] = col;
+        _currentULColor = _ulColorQueueEnd + 1;
+        _ulColorQueueEnd = (_ulColorQueueEnd + 1) % 15;
+        if (_ulColorQueueEnd == _ulColorQueueStart) {
+            _ulColorQueueStart = (_ulColorQueueStart + 1) % 15;
+        }
+    } else {
+        _currentULColor = 0;
+    }
+}
+
 void Screen::clearSelection()
 {
     _selBottomRight = -1;
@@ -1309,7 +1756,7 @@ bool Screen::hasSelection() const
     return _selBegin != -1;
 }
 
-void Screen::getSelectionStart(int& column , int& line) const
+void Screen::getSelectionStart(int &column, int &line) const
 {
     if (_selTopLeft != -1) {
         column = _selTopLeft % _columns;
@@ -1319,7 +1766,7 @@ void Screen::getSelectionStart(int& column , int& line) const
         line = _cuY + getHistLines();
     }
 }
-void Screen::getSelectionEnd(int& column , int& line) const
+void Screen::getSelectionEnd(int &column, int &line) const
 {
     if (_selBottomRight != -1) {
         column = _selBottomRight % _columns;
@@ -1342,13 +1789,13 @@ void Screen::setSelectionStart(const int x, const int y, const bool blockSelecti
     _blockSelectionMode = blockSelectionMode;
 }
 
-void Screen::setSelectionEnd(const int x, const int y)
+void Screen::setSelectionEnd(const int x, const int y, const bool trimTrailingWhitespace)
 {
     if (_selBegin == -1) {
         return;
     }
 
-    int endPos =  loc(x, y);
+    int endPos = loc(x, y);
 
     if (endPos < _selBegin) {
         _selTopLeft = endPos;
@@ -1363,8 +1810,8 @@ void Screen::setSelectionEnd(const int x, const int y)
         _selBottomRight = endPos;
     }
 
-    // Normalize the selection in column mode
     if (_blockSelectionMode) {
+        // Normalize the selection in column mode
         const int topRow = _selTopLeft / _columns;
         const int topColumn = _selTopLeft % _columns;
         const int bottomRow = _selBottomRight / _columns;
@@ -1372,6 +1819,63 @@ void Screen::setSelectionEnd(const int x, const int y)
 
         _selTopLeft = loc(qMin(topColumn, bottomColumn), topRow);
         _selBottomRight = loc(qMax(topColumn, bottomColumn), bottomRow);
+        return;
+    }
+
+    // Extend the selection to the rightmost column if beyond the last character in the line
+    const int bottomRow = _selBottomRight / _columns;
+    const int bottomColumn = _selBottomRight % _columns;
+
+    bool beyondLastColumn = true;
+    if (bottomRow < _history->getLines()) {
+        ImageLine histLine;
+        const int histLineLen = _history->getLineLen(bottomRow);
+        histLine.resize(histLineLen);
+
+        _history->getCells(bottomRow, 0, histLineLen, histLine.data());
+
+        for (int j = bottomColumn; j < histLineLen; j++) {
+            if ((histLine.at(j).flags & EF_REAL) != 0 && (!trimTrailingWhitespace || !QChar::isSpace(histLine.at(j).character))) {
+                beyondLastColumn = false;
+            }
+        }
+    } else {
+        size_t line = bottomRow - _history->getLines();
+        const int lastColumn = (line < _lineProperties.size() && _lineProperties[line].flags.f.doublewidth) ? _columns / 2 : _columns;
+        const auto *data = _screenLines[line].data();
+
+        // This should never happen, but it's happening. this is just to gather some information
+        // about the crash.
+        // Do not let this code go to a release.
+        if (_screenLines.size() < line) {
+            QFile konsoleInfo(QStringLiteral("~/konsole_info_crash_array_out_of_bounds.txt"));
+            konsoleInfo.open(QIODevice::WriteOnly);
+            QTextStream messages(&konsoleInfo);
+
+            messages << "_selBegin" << _selBegin << "\n";
+            messages << "endPos" << endPos << "\n";
+            messages << "_selBottomRight" << _selBottomRight << "\n";
+            messages << "bottomRow Calculation: (_selBottomRight / _columns) = " << _selBottomRight << "/" << _columns << "\n";
+            messages << "line Calculation: (bottomRow - _history->getLines()) = " << bottomRow << "-" << _history->getLines() << "\n";
+            messages << "_screenLines.count()" << _screenLines.size() << "\n";
+            messages << "line" << line << "\n";
+        }
+
+        // HACK: do not crash.
+        if (_screenLines.size() < line) {
+            line = _screenLines.size() - 1;
+        }
+        const int length = _screenLines.at(line).count();
+
+        for (int k = bottomColumn; k < lastColumn && k < length; k++) {
+            if ((data[k].flags & EF_REAL) != 0 && (!trimTrailingWhitespace || !QChar::isSpace(data[k].character))) {
+                beyondLastColumn = false;
+            }
+        }
+    }
+
+    if (beyondLastColumn) {
+        _selBottomRight = loc(_columns - 1, bottomRow);
     }
 }
 
@@ -1379,17 +1883,128 @@ bool Screen::isSelected(const int x, const int y) const
 {
     bool columnInSelection = true;
     if (_blockSelectionMode) {
-        columnInSelection = x >= (_selTopLeft % _columns) &&
-                            x <= (_selBottomRight % _columns);
+        columnInSelection = x >= (_selTopLeft % _columns) && x <= (_selBottomRight % _columns);
     }
 
     const int pos = loc(x, y);
     return pos >= _selTopLeft && pos <= _selBottomRight && columnInSelection;
 }
 
+Character Screen::getCharacter(int col, int row) const
+{
+    Character ch;
+    if (row >= _history->getLines()) {
+        ch = _screenLines[row - _history->getLines()].value(col);
+    } else {
+        if (col < _history->getLineLen(row)) {
+            _history->getCells(row, col, 1, &ch);
+        } else {
+            ch = Character();
+            ch.rendition.f.transparent = 1;
+        }
+    }
+    return ch;
+}
+
+void Screen::selectReplContigious(const int x, const int y)
+{
+    // Avoid searching if in current input
+    if (_replMode == REPL_INPUT && _replModeStart <= std::pair(y, x) && std::pair(y, x) <= _replModeEnd) {
+        setSelectionStart(_replModeStart.second, _replModeStart.first, false);
+        setSelectionEnd(_replModeEnd.second, _replModeEnd.first, true);
+        Q_EMIT _currentTerminalDisplay->screenWindow()->selectionChanged();
+        return;
+    }
+    int col = x;
+    int row = y;
+    if (row < _history->getLines()) {
+        col = std::min(col, _history->getLineLen(row) - 1);
+    } else {
+        col = std::min(col, int(_screenLines[row - _history->getLines()].size()) - 1);
+    }
+    while (col > 0 && (getCharacter(col, row).flags & EF_REPL) == EF_REPL_NONE) {
+        col--;
+    }
+    if ((getCharacter(col, row).flags & EF_REPL) == EF_REPL_NONE) {
+        return;
+    }
+    int mode = getCharacter(col, row).flags & EF_REPL;
+    int startX = x;
+    int startY = y;
+    int lastX = x;
+    int lastY = y;
+    bool stop = false;
+    while (true) {
+        while (startX >= 0) {
+            // mode or NONE continue search, but ignore last run of NONEs
+            if (getCharacter(startX, startY).repl() == mode) {
+                lastX = startX;
+                lastY = startY;
+            }
+            if (getCharacter(startX, startY).repl() != mode && getCharacter(startX, startY).repl() != EF_REPL_NONE) {
+                stop = true;
+                startX = lastX;
+                startY = lastY;
+                break;
+            }
+            startX--;
+        }
+        if (stop) {
+            break;
+        }
+        startY--;
+        if (startY < 0) {
+            startY = 0;
+            startX = 0;
+            break;
+        }
+        startX = getLineLength(startY) - 1;
+    }
+    int endX = x;
+    int endY = y;
+    stop = false;
+    while (endY < _lines + _history->getLines()) {
+        while (endX < getLineLength(endY)) {
+            if (getCharacter(endX, endY).repl() != mode && getCharacter(endX, endY).repl() != EF_REPL_NONE) {
+                stop = true;
+                break;
+            }
+            endX++;
+        }
+        if (stop) {
+            break;
+        }
+        endX = 0;
+        endY++;
+    }
+    if (endX == 0) {
+        endY--;
+        endX = getLineLength(endY) - 1;
+    } else {
+        endX--;
+    }
+    setSelectionStart(startX, startY, false);
+    setSelectionEnd(endX, endY, true);
+    Q_EMIT _currentTerminalDisplay->screenWindow()->selectionChanged();
+}
+
 QString Screen::selectedText(const DecodingOptions options) const
 {
     if (!isSelectionValid()) {
+        if (!_hasRepl) {
+            return QString();
+        }
+        int currentStart = (_history->getLines() + _replModeStart.first) * _columns + _replModeStart.second;
+        int currentEnd = (_history->getLines() + _replModeEnd.first) * _columns + _replModeEnd.second - 1;
+
+        if (_replMode == REPL_INPUT && currentStart > currentEnd && _replLastOutputStart.first > -1) {
+            // If no input yet, copy last output
+            currentStart = (_history->getLines() + _replLastOutputStart.first) * _columns + _replLastOutputStart.second;
+            currentEnd = (_history->getLines() + _replLastOutputEnd.first) * _columns + _replLastOutputEnd.second - 1;
+        }
+        if (currentEnd >= currentStart) {
+            return text(currentStart, currentEnd, options);
+        }
         return QString();
     }
 
@@ -1401,11 +2016,11 @@ QString Screen::text(int startIndex, int endIndex, const DecodingOptions options
     QString result;
     QTextStream stream(&result, QIODevice::ReadWrite);
 
-    HTMLDecoder htmlDecoder;
+    HTMLDecoder htmlDecoder(ColorScheme::defaultTable);
     PlainTextDecoder plainTextDecoder;
 
     TerminalCharacterDecoder *decoder;
-    if((options & ConvertToHtml) != 0U) {
+    if ((options & ConvertToHtml) != 0U) {
         decoder = &htmlDecoder;
     } else {
         decoder = &plainTextDecoder;
@@ -1423,9 +2038,7 @@ bool Screen::isSelectionValid() const
     return _selTopLeft >= 0 && _selBottomRight >= 0;
 }
 
-void Screen::writeToStream(TerminalCharacterDecoder* decoder,
-                           int startIndex, int endIndex,
-                           const DecodingOptions options) const
+void Screen::writeToStream(TerminalCharacterDecoder *decoder, int startIndex, int endIndex, const DecodingOptions options) const
 {
     const int top = startIndex / _columns;
     const int left = startIndex % _columns;
@@ -1447,60 +2060,124 @@ void Screen::writeToStream(TerminalCharacterDecoder* decoder,
         }
 
         const bool appendNewLine = (y != bottom);
-        int copied = copyLineToStream(y,
-                                      start,
-                                      count,
-                                      decoder,
-                                      appendNewLine,
-                                      _blockSelectionMode,
-                                      options);
+        int copied = copyLineToStream(y, start, count, decoder, appendNewLine, _blockSelectionMode, options);
 
         // if the selection goes beyond the end of the last line then
         // append a new line character.
         //
         // this makes it possible to 'select' a trailing new line character after
         // the text on a line.
-        if (y == bottom &&
-                copied < count &&
-                !options.testFlag(TrimTrailingWhitespace)) {
+        if (y == bottom && copied < count && !options.testFlag(TrimTrailingWhitespace)) {
             Character newLineChar('\n');
-            decoder->decodeLine(&newLineChar, 1, 0);
+            decoder->decodeLine(&newLineChar, 1, LineProperty());
         }
     }
 }
 
 int Screen::getLineLength(const int line) const
 {
-  // determine if the line is in the history buffer or the screen image
-  const bool isInHistoryBuffer = line < _history->getLines();
+    // determine if the line is in the history buffer or the screen image
+    const bool isInHistoryBuffer = line < _history->getLines();
 
-  if (isInHistoryBuffer) {
-    return _history->getLineLen(line);
-  }
+    if (isInHistoryBuffer) {
+        return _history->getLineLen(line);
+    }
 
-  return _columns;
+    return _columns;
 }
 
 Character *Screen::getCharacterBuffer(const int size)
 {
-  // buffer to hold characters for decoding
-  // the buffer is static to avoid initializing every
-  // element on each call to copyLineToStream
-  // (which is unnecessary since all elements will be overwritten anyway)
-  static const int MAX_CHARS = 1024;
-  static QVector<Character> characterBuffer(MAX_CHARS);
+    // buffer to hold characters for decoding
+    // the buffer is static to avoid initializing every
+    // element on each call to copyLineToStream
+    // (which is unnecessary since all elements will be overwritten anyway)
+    static const int MAX_CHARS = 1024;
+    static QVector<Character> characterBuffer(MAX_CHARS);
 
-  if (characterBuffer.count() < size) {
-    characterBuffer.resize(size);
-  }
+    if (characterBuffer.count() < size) {
+        characterBuffer.resize(size);
+    }
 
-  return characterBuffer.data();
+    return characterBuffer.data();
 }
 
-int Screen::copyLineToStream(int line ,
+QList<int> Screen::getCharacterCounts() const
+{
+    QList<int> counts;
+    int totalLines = _history->getLines() + getLines();
+
+    for (int line = 0; line < totalLines; ++line) {
+        int count = getLineLength(line);
+        bool lineIsWrapped = false;
+        Character *characterBuffer = getCharacterBuffer(count - 1);
+
+        Q_ASSERT(count >= 0);
+
+        if (line < _history->getLines()) {
+            // safety checks
+            Q_ASSERT(count <= _history->getLineLen(line));
+
+            _history->getCells(line, 0, count, characterBuffer);
+
+            // Exclude trailing empty cells from count and don't bother processing them further.
+            // See the comment on the similar case for screen lines for an explanation.
+            while (count > 0 && (characterBuffer[count - 1].flags & EF_REAL) == 0) {
+                count--;
+            }
+
+            if (_history->isWrappedLine(line)) {
+                lineIsWrapped = true;
+            }
+        } else {
+            int screenLine = line - _history->getLines();
+
+            Q_ASSERT(screenLine <= _screenLinesSize);
+
+            screenLine = qMin(screenLine, _screenLinesSize);
+
+            auto *data = _screenLines[screenLine].data();
+            int length = _screenLines.at(screenLine).count();
+
+            // Exclude trailing empty cells from count and don't bother processing them further.
+            // This is necessary because a newline gets added to the last line when
+            // the selection extends beyond the last character (last non-whitespace
+            // character when TrimTrailingWhitespace is true), so the returned
+            // count from this function must not include empty cells beyond that
+            // last character.
+            while (length > 0 && (data[length - 1].flags & EF_REAL) == 0) {
+                length--;
+            }
+
+            if (_lineProperties.at(screenLine).flags.f.wrapped == 1) {
+                lineIsWrapped = true;
+            }
+
+            // count cannot be any greater than length
+            count = qBound(0, length, count);
+        }
+
+        // If the last character is wide, account for it
+        if (Character::width(characterBuffer[count - 1].character, _ignoreWcWidth) == 2)
+            count++;
+
+        // When users ask not to preserve the linebreaks, they usually mean:
+        // `treat LINEBREAK as SPACE, thus joining multiple _lines into
+        // single line in the same way as 'J' does in VIM.`
+        if (_blockSelectionMode || !lineIsWrapped) {
+            ++count;
+        }
+
+        counts.append(count);
+    }
+
+    return counts;
+}
+
+int Screen::copyLineToStream(int line,
                              int start,
                              int count,
-                             TerminalCharacterDecoder* decoder,
+                             TerminalCharacterDecoder *decoder,
                              bool appendNewLine,
                              bool isBlockSelectionMode,
                              const DecodingOptions options) const
@@ -1509,16 +2186,15 @@ int Screen::copyLineToStream(int line ,
     // ensure that this method, can append space or 'eol' character to
     // the selection
     Character *characterBuffer = getCharacterBuffer((count > -1 ? count : lineLength - start) + 1);
-    LineProperty currentLineProperties = 0;
+    LineProperty currentLineProperties = LineProperty();
 
     // determine if the line is in the history buffer or the screen image
     if (line < _history->getLines()) {
         // ensure that start position is before end of line
-        start = qBound(0, start, lineLength - 1);
+        // lineLength can be 0 as well
+        start = lineLength <= 0 ? 0 : qBound(0, start, lineLength - 1);
 
-        // retrieve line from history buffer.  It is assumed
-        // that the history buffer does not store trailing white space
-        // at the end of the line, so it does not need to be trimmed here
+        // retrieve line from history buffer
         if (count == -1) {
             count = lineLength - start;
         } else {
@@ -1532,8 +2208,21 @@ int Screen::copyLineToStream(int line ,
 
         _history->getCells(line, start, count, characterBuffer);
 
+        // Exclude trailing empty cells from count and don't bother processing them further.
+        // See the comment on the similar case for screen lines for an explanation.
+        while (count > 0 && (characterBuffer[count - 1].flags & EF_REAL) == 0) {
+            count--;
+        }
+
         if (_history->isWrappedLine(line)) {
-            currentLineProperties |= LINE_WRAPPED;
+            currentLineProperties.flags.f.wrapped = 1;
+        } else {
+            if (options.testFlag(TrimTrailingWhitespace)) {
+                // ignore trailing white space at the end of the line
+                while (count > 0 && QChar::isSpace(characterBuffer[count - 1].character)) {
+                    count--;
+                }
+            }
         }
     } else {
         if (count == -1) {
@@ -1548,44 +2237,58 @@ int Screen::copyLineToStream(int line ,
 
         screenLine = qMin(screenLine, _screenLinesSize);
 
-        auto* data = _screenLines[screenLine].data();
+        auto *data = _screenLines[screenLine].data();
         int length = _screenLines.at(screenLine).count();
 
+        // Exclude trailing empty cells from count and don't bother processing them further.
+        // This is necessary because a newline gets added to the last line when
+        // the selection extends beyond the last character (last non-whitespace
+        // character when TrimTrailingWhitespace is true), so the returned
+        // count from this function must not include empty cells beyond that
+        // last character.
+        while (length > 0 && (data[length - 1].flags & EF_REAL) == 0) {
+            length--;
+        }
+
         // Don't remove end spaces in lines that wrap
-        if (options.testFlag(TrimTrailingWhitespace) && ((_lineProperties.at(screenLine) & LINE_WRAPPED) == 0))
-        {
+        if (options.testFlag(TrimTrailingWhitespace) && ((_lineProperties.at(screenLine).flags.f.wrapped) == 0)) {
             // ignore trailing white space at the end of the line
-            while (length > 0 && QChar(data[length - 1].character).isSpace()) {
+            while (length > 0 && QChar::isSpace(data[length - 1].character)) {
                 length--;
             }
         }
 
-        //retrieve line from screen image
+        // retrieve line from screen image
         auto end = qMin(start + count, length);
         if (start < end) {
             std::copy(data + start, data + end, characterBuffer);
         }
 
         // count cannot be any greater than length
-        count = qBound(0, count, length - start);
+        // and if start is after length we have nothing to copy
+        count = start >= length ? 0 : qBound(0, count, length - start);
 
-        Q_ASSERT(screenLine < _lineProperties.count());
-        currentLineProperties |= _lineProperties[screenLine];
+        Q_ASSERT((size_t)screenLine < _lineProperties.size());
+        currentLineProperties = _lineProperties[screenLine];
     }
+
+    // If the last character is wide, account for it
+    if (Character::width(characterBuffer[count - 1].character, _ignoreWcWidth) == 2)
+        count++;
 
     if (appendNewLine) {
         // When users ask not to preserve the linebreaks, they usually mean:
         // `treat LINEBREAK as SPACE, thus joining multiple _lines into
         // single line in the same way as 'J' does in VIM.`
-        const bool isLineWrapped = (currentLineProperties & LINE_WRAPPED) != 0;
+        const bool isLineWrapped = (currentLineProperties.flags.f.wrapped) != 0;
         if (isBlockSelectionMode || !isLineWrapped) {
             characterBuffer[count] = options.testFlag(PreserveLineBreaks) ? Character('\n') : Character(' ');
             ++count;
         }
     }
 
+    int spacesCount = 0;
     if ((options & TrimLeadingWhitespace) != 0U) {
-        int spacesCount = 0;
         for (spacesCount = 0; spacesCount < count; ++spacesCount) {
             if (QChar::category(characterBuffer[spacesCount].character) != QChar::Category::Separator_Space) {
                 break;
@@ -1596,19 +2299,40 @@ int Screen::copyLineToStream(int line ,
             return 0;
         }
 
-        std::copy(characterBuffer + spacesCount, characterBuffer + count, characterBuffer);
-
         count -= spacesCount;
     }
+    // Filter CharacterBuffer
+    Character *newBuffer;
+    bool todel = false;
+    if ((options & (ExcludePrompt | ExcludeInput | ExcludeOutput)) != 0) {
+        newBuffer = new Character[count];
+        todel = true;
+        int p = 0;
+        for (int i = 0; i < count; i++) {
+            Character c = characterBuffer[spacesCount + i];
+            if (((options & ExcludePrompt) != 0 && (c.flags & EF_REPL) == EF_REPL_PROMPT)
+                || ((options & ExcludeInput) != 0 && (c.flags & EF_REPL) == EF_REPL_INPUT)
+                || ((options & ExcludeOutput) != 0 && (c.flags & EF_REPL) == EF_REPL_OUTPUT)) {
+                continue;
+            }
+            newBuffer[p++] = c;
+        }
+        count = p;
+    } else {
+        newBuffer = characterBuffer + spacesCount;
+    }
 
-    //decode line and write to text stream
-    decoder->decodeLine(characterBuffer,
-                        count, currentLineProperties);
+    // decode line and write to text stream
+    decoder->decodeLine(newBuffer, count, currentLineProperties);
+
+    if (todel) {
+        delete[] newBuffer;
+    }
 
     return count;
 }
 
-void Screen::writeLinesToStream(TerminalCharacterDecoder* decoder, int fromLine, int toLine) const
+void Screen::writeLinesToStream(TerminalCharacterDecoder *decoder, int fromLine, int toLine) const
 {
     writeToStream(decoder, loc(0, fromLine), loc(_columns - 1, toLine), PreserveLineBreaks);
 }
@@ -1617,16 +2341,24 @@ void Screen::fastAddHistLine()
 {
     const bool removeLine = _history->getLines() == _history->getMaxLines();
     _history->addCellsVector(_screenLines.at(0));
-    _history->addLine(_lineProperties.at(0));
+    _history->addLine(linePropertiesAt(0));
 
     // If _history size > max history size it will drop a line from _history.
     // We need to verify if we need to remove a URL.
     if (removeLine) {
-        _escapeSequenceUrlExtractor->historyLinesRemoved(1);
-    }
+        if (_escapeSequenceUrlExtractor) {
+            _escapeSequenceUrlExtractor->historyLinesRemoved(1);
+        }
 
-    _screenLines.removeFirst();
-    _lineProperties.removeFirst();
+        _fastDroppedLines++;
+    }
+    // Rotate left + clear the last line
+    std::rotate(_screenLines.begin(), _screenLines.begin() + 1, _screenLines.end());
+    auto last = _screenLines.back();
+    Character clearCh(uint(' '), _currentForeground, _currentBackground, DEFAULT_RENDITION, false);
+    std::fill(last.begin(), last.end(), clearCh);
+
+    _lineProperties.erase(_lineProperties.begin());
 }
 
 void Screen::addHistLine()
@@ -1644,21 +2376,24 @@ void Screen::addHistLine()
 
         // If the history is full, increment the count
         // of dropped _lines
-        if (newHistLines == oldHistLines) {
-            ++_droppedLines;
+        if (newHistLines <= oldHistLines) {
+            _droppedLines += oldHistLines - newHistLines + 1;
 
-            // We removed a line, we need to verify if we need to remove a URL.
-            _escapeSequenceUrlExtractor->historyLinesRemoved(1);
+            _currentTerminalDisplay->removeLines(oldHistLines - newHistLines + 1);
+            // We removed some lines, we need to verify if we need to remove a URL.
+            if (_escapeSequenceUrlExtractor) {
+                _escapeSequenceUrlExtractor->historyLinesRemoved(oldHistLines - newHistLines + 1);
+            }
         }
     }
 
     bool beginIsTL = (_selBegin == _selTopLeft);
 
     // Adjust selection for the new point of reference
-    if (newHistLines > oldHistLines) {
+    if (newHistLines != oldHistLines) {
         if (_selBegin != -1) {
-            _selTopLeft += _columns;
-            _selBottomRight += _columns;
+            _selTopLeft += _columns * (newHistLines - oldHistLines);
+            _selBottomRight += _columns * (newHistLines - oldHistLines);
         }
     }
 
@@ -1705,8 +2440,17 @@ void Screen::setScroll(const HistoryType &t, bool copyPreviousScroll)
         // As 't' can be '_history' pointer, move it to a temporary smart pointer
         // making _history = nullptr
         auto oldHistory = std::move(_history);
+        _currentTerminalDisplay->removeLines(oldHistory->getLines());
         t.scroll(_history);
     }
+    _graphicsPlacements.clear();
+#if HAVE_MALLOC_TRIM
+
+#ifdef Q_OS_LINUX
+    // We might have been using gigabytes of memory, so make sure it is actually released
+    malloc_trim(0);
+#endif
+#endif
 }
 
 bool Screen::hasScroll() const
@@ -1719,20 +2463,298 @@ const HistoryType &Screen::getScroll() const
     return _history->getType();
 }
 
-void Screen::setLineProperty(LineProperty property , bool enable)
+void Screen::setLineProperty(quint16 property, bool enable)
 {
     if (enable) {
-        _lineProperties[_cuY] = static_cast<LineProperty>(_lineProperties.at(_cuY) | property);
+        _lineProperties[_cuY].flags.all |= property;
     } else {
-        _lineProperties[_cuY] = static_cast<LineProperty>(_lineProperties.at(_cuY) & ~property);
+        _lineProperties[_cuY].flags.all &= ~property;
     }
 }
-void Screen::fillWithDefaultChar(Character* dest, int count)
+
+LineProperty Screen::linePropertiesAt(unsigned int line)
+{
+    if (line < _lineProperties.size()) {
+        return _lineProperties.at(line);
+    }
+    return LineProperty();
+}
+
+void Screen::setReplMode(int mode)
+{
+    if (_replMode != mode) {
+        if (_replMode == REPL_OUTPUT) {
+            _replLastOutputStart = _replModeStart;
+            _replLastOutputEnd = _replModeEnd;
+        } else if (_replMode == REPL_PROMPT) {
+            _lineProperties[_cuY].counter = ++commandCounter;
+        }
+        if (mode == REPL_PROMPT) {
+            if (_replHadOutput) {
+                _currentTerminalDisplay->sessionController()->notifyPrompt();
+                _replHadOutput = false;
+            }
+        }
+        if (mode == REPL_OUTPUT) {
+            _replHadOutput = true;
+        }
+        _replMode = mode;
+        _replModeStart = std::make_pair(_cuY, _cuX);
+        _replModeEnd = std::make_pair(_cuY, _cuX);
+    }
+    if (mode != REPL_None) {
+        if (!_hasRepl) {
+            _hasRepl = true;
+            _currentTerminalDisplay->sessionController()->setVisible(QStringLiteral("monitor-prompt"), true);
+        }
+        Q_EMIT _currentTerminalDisplay->screenWindow()->selectionChanged(); // Enable copy action
+        setLineProperty(LINE_PROMPT_START << (mode - REPL_PROMPT), true);
+    }
+}
+
+void Screen::setExitCode(int /*exitCode*/)
+{
+    int y = _cuY - 1;
+    while (y >= 0) {
+        _lineProperties[y].flags.f.error = 1;
+        if (_lineProperties[y].flags.f.prompt_start) {
+            return;
+        }
+        y--;
+    }
+    while (y > -_history->getLines()) {
+        LineProperty prop = _history->getLineProperty(y + _history->getLines());
+        prop.flags.f.error = 1;
+        _history->setLineProperty(y + _history->getLines(), prop);
+        if (prop.flags.f.prompt_start) {
+            return;
+        }
+        y--;
+    }
+}
+void Screen::fillWithDefaultChar(Character *dest, int count)
 {
     std::fill_n(dest, count, Screen::DefaultChar);
 }
 
-Konsole::EscapeSequenceUrlExtractor * Konsole::Screen::urlExtractor() const
+void Konsole::Screen::setEnableUrlExtractor(const bool enable)
+{
+    if (enable) {
+        if (_escapeSequenceUrlExtractor) {
+            return;
+        }
+        _escapeSequenceUrlExtractor = std::make_unique<EscapeSequenceUrlExtractor>();
+        _escapeSequenceUrlExtractor->setScreen(this);
+    } else {
+        if (!_escapeSequenceUrlExtractor) {
+            return;
+        }
+        _escapeSequenceUrlExtractor.reset();
+    }
+}
+
+Konsole::EscapeSequenceUrlExtractor *Konsole::Screen::urlExtractor() const
 {
     return _escapeSequenceUrlExtractor.get();
+}
+
+void Screen::addPlacement(QPixmap pixmap,
+                          int &rows,
+                          int &cols,
+                          int row,
+                          int col,
+                          enum TerminalGraphicsPlacement_t::source source,
+                          bool scrolling,
+                          int moveCursor,
+                          bool leaveText,
+                          int z,
+                          int id,
+                          int pid,
+                          qreal opacity,
+                          int X,
+                          int Y)
+{
+    if (pixmap.isNull()) {
+        return;
+    }
+
+    std::unique_ptr<TerminalGraphicsPlacement_t> p(new TerminalGraphicsPlacement_t);
+
+    if (row == -1) {
+        row = _cuY;
+    }
+    if (col == -1) {
+        col = _cuX;
+    }
+    if (rows == -1) {
+        rows = (pixmap.height() - 1) / _currentTerminalDisplay->terminalFont()->fontHeight() + 1;
+    }
+    if (cols == -1) {
+        cols = (pixmap.width() - 1) / _currentTerminalDisplay->terminalFont()->fontWidth() + 1;
+    }
+
+    p->pixmap = pixmap;
+    p->z = z;
+    p->row = row;
+    p->col = col;
+    p->rows = rows;
+    p->cols = cols;
+    p->id = id;
+    p->pid = pid;
+    p->opacity = opacity;
+    p->scrolling = scrolling;
+    p->X = X;
+    p->Y = Y;
+    p->source = source;
+
+    if (!leaveText) {
+        eraseBlock(row, col, rows, cols);
+    }
+    addPlacement(p);
+    int needScroll = qBound(0, row + rows - _lines, rows);
+    if (moveCursor && scrolling && needScroll > 0) {
+        while (needScroll > 0) {
+            scrollUp(qMin(needScroll, _lines));
+            if (!leaveText) {
+                eraseBlock(qMax(0, _lines - needScroll - 1), col, needScroll + 1, cols);
+            }
+            needScroll -= _lines;
+        }
+    }
+    if (moveCursor) {
+        if (rows - needScroll - 1 > 0) {
+            cursorDown(rows - needScroll - 1);
+        }
+        if (moveCursor == 2 || _cuX + cols >= _columns) {
+            toStartOfLine();
+            newLine();
+        } else {
+            cursorRight(cols);
+        }
+    }
+}
+
+void Screen::addPlacement(std::unique_ptr<TerminalGraphicsPlacement_t> &placement)
+{
+    std::vector<std::unique_ptr<TerminalGraphicsPlacement_t>>::iterator i;
+    // remove placement with the same id and pid, if pid is non zero
+    if (placement->pid >= 0 && placement->id >= 0) {
+        i = _graphicsPlacements.begin();
+        while (i != _graphicsPlacements.end()) {
+            TerminalGraphicsPlacement_t *p = i->get();
+            if (p->id == placement->id && p->pid == placement->pid) {
+                _graphicsPlacements.erase(i);
+                break;
+            }
+            i++;
+        }
+    }
+
+    for (i = _graphicsPlacements.begin(); i != _graphicsPlacements.end() && placement->z >= i->get()->z; i++)
+        ;
+    _graphicsPlacements.insert(i, std::move(placement));
+    _hasGraphics = true;
+    // Placements with pid<0 cannot be deleted by the application, so remove those fully covered
+    // by others.
+    QRegion covered = QRegion();
+    std::vector<std::unique_ptr<TerminalGraphicsPlacement_t>>::reverse_iterator rit;
+    rit = _graphicsPlacements.rbegin();
+    while (rit != _graphicsPlacements.rend()) {
+        TerminalGraphicsPlacement_t *p = rit->get();
+        if (p->pid < 0) {
+            QRect rect(p->col, p->row, p->cols, p->rows);
+            if (covered.intersected(rect) == QRegion(rect)) {
+                std::advance(rit, 1);
+                _graphicsPlacements.erase(rit.base());
+            } else {
+                covered += rect;
+                std::advance(rit, 1);
+            }
+        } else {
+            std::advance(rit, 1);
+        }
+    }
+}
+
+TerminalGraphicsPlacement_t *Screen::getGraphicsPlacement(unsigned int i)
+{
+    if (i >= _graphicsPlacements.size()) {
+        return nullptr;
+    }
+    return _graphicsPlacements[i].get();
+}
+
+void Screen::scrollPlacements(int n, qint64 below, qint64 above)
+{
+    std::vector<std::unique_ptr<TerminalGraphicsPlacement_t>>::iterator i;
+    int histMaxLines = _history->getMaxLines();
+    i = _graphicsPlacements.begin();
+    while (i != _graphicsPlacements.end()) {
+        TerminalGraphicsPlacement_t *placement = i->get();
+        if ((placement->scrolling && below == INT64_MAX) || (placement->row > below && placement->row < above)) {
+            placement->row -= n;
+            if (placement->row + placement->rows < -histMaxLines) {
+                i = _graphicsPlacements.erase(i);
+            } else {
+                i++;
+            }
+        } else {
+            i++;
+        }
+    }
+}
+
+void Screen::delPlacements(int del, qint64 id, qint64 pid, int x, int y, int z)
+{
+    auto i = _graphicsPlacements.begin();
+    while (i != _graphicsPlacements.end()) {
+        TerminalGraphicsPlacement_t *placement = i->get();
+        bool remove = false;
+        switch (del) {
+        case 1:
+            remove = true;
+            break;
+        case 'z':
+            if (placement->z == z) {
+                remove = true;
+            }
+            break;
+        case 'x':
+            if (placement->col <= x && x < placement->col + placement->cols) {
+                remove = true;
+            }
+            break;
+        case 'y':
+            if (placement->row <= y && y < placement->row + placement->rows) {
+                remove = true;
+            }
+            break;
+        case 'p':
+            if (placement->col <= x && x < placement->col + placement->cols && placement->row <= y && y < placement->row + placement->rows) {
+                remove = true;
+            }
+            break;
+        case 'q':
+            if (placement->col <= x && x < placement->col + placement->cols && placement->row <= y && y < placement->row + placement->rows
+                && placement->z == z) {
+                remove = true;
+            }
+            break;
+        case 'a':
+            if (placement->row + placement->rows > 0) {
+                remove = true;
+            }
+            break;
+        case 'i':
+            if ((id < 0 || placement->id == id) && (pid < 0 || placement->pid == pid)) {
+                remove = true;
+            }
+            break;
+        }
+        if (remove) {
+            i = _graphicsPlacements.erase(i);
+        } else {
+            i++;
+        }
+    }
 }

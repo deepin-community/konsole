@@ -11,17 +11,17 @@
 
 using namespace Konsole;
 
-ScreenWindow::ScreenWindow(Screen *screen, QObject *parent) :
-    QObject(parent),
-    _screen(nullptr),
-    _windowBuffer(nullptr),
-    _windowBufferSize(0),
-    _bufferNeedsUpdate(true),
-    _windowLines(1),
-    _currentLine(0),
-    _currentResultLine(-1),
-    _trackOutput(true),
-    _scrollCount(0)
+ScreenWindow::ScreenWindow(Screen *screen, QObject *parent)
+    : QObject(parent)
+    , _screen(nullptr)
+    , _windowBuffer(nullptr)
+    , _windowBufferSize(0)
+    , _bufferNeedsUpdate(true)
+    , _windowLines(1)
+    , _currentLine(0)
+    , _currentResultLine(-1)
+    , _trackOutput(true)
+    , _scrollCount(0)
 {
     setScreen(screen);
 }
@@ -63,8 +63,7 @@ Character *ScreenWindow::getImage()
         return _windowBuffer;
     }
 
-    _screen->getImage(_windowBuffer, size,
-                      currentLine(), endWindowLine());
+    _screen->getImage(_windowBuffer, size, currentLine(), endWindowLine());
 
     // this window may look beyond the end of the screen, in which
     // case there will be an unused area which needs to be filled
@@ -102,8 +101,7 @@ void ScreenWindow::fillUnusedArea()
 //
 int ScreenWindow::endWindowLine() const
 {
-    return qMin(currentLine() + windowLines() - 1,
-                lineCount() - 1);
+    return qMin(currentLine() + windowLines() - 1, lineCount() - 1);
 }
 
 QVector<LineProperty> ScreenWindow::getLineProperties()
@@ -142,9 +140,9 @@ void ScreenWindow::setSelectionStart(int column, int line, bool columnMode)
     Q_EMIT selectionChanged();
 }
 
-void ScreenWindow::setSelectionEnd(int column, int line)
+void ScreenWindow::setSelectionEnd(int column, int line, bool trimTrailingWhitespace)
 {
-    _screen->setSelectionEnd(column, line + currentLine());
+    _screen->setSelectionEnd(column, line + currentLine(), trimTrailingWhitespace);
 
     _bufferNeedsUpdate = true;
     Q_EMIT selectionChanged();
@@ -155,7 +153,7 @@ void ScreenWindow::setSelectionByLineRange(int start, int end)
     clearSelection();
 
     _screen->setSelectionStart(0, start, false);
-    _screen->setSelectionEnd(windowColumns(), end);
+    _screen->setSelectionEnd(windowColumns(), end, false);
 
     _bufferNeedsUpdate = true;
     Q_EMIT selectionChanged();
@@ -211,7 +209,7 @@ QPoint ScreenWindow::cursorPosition() const
 
 int ScreenWindow::currentLine() const
 {
-    return qBound(0, _currentLine, lineCount() - windowLines());
+    return qBound(0, _currentLine, std::max(0, lineCount() - windowLines()));
 }
 
 int ScreenWindow::currentResultLine() const
@@ -233,12 +231,36 @@ void ScreenWindow::scrollBy(RelativeScrollMode mode, int amount, bool fullPage)
 {
     if (mode == ScrollLines) {
         scrollTo(currentLine() + amount);
-    } else if (mode == ScrollPages) {
+    } else if (mode == ScrollPages || (mode == ScrollPrompts && !_screen->hasRepl())) {
         if (fullPage) {
             scrollTo(currentLine() + amount * (windowLines()));
         } else {
             scrollTo(currentLine() + amount * (windowLines() / 2));
         }
+    } else if (mode == ScrollPrompts) {
+        int i = currentLine();
+        if (amount < 0) {
+            QVector<LineProperty> properties = _screen->getLineProperties(0, currentLine());
+            while (i > 0 && amount < 0) {
+                i--;
+                if ((properties[i].flags.f.prompt_start) != 0) {
+                    if (++amount == 0) {
+                        break;
+                    }
+                }
+            }
+        } else if (amount > 0) {
+            QVector<LineProperty> properties = _screen->getLineProperties(currentLine(), _screen->getHistLines());
+            while (i < _screen->getHistLines() && amount > 0) {
+                i++;
+                if ((properties[i - currentLine()].flags.f.prompt_start) != 0) {
+                    if (--amount == 0) {
+                        break;
+                    }
+                }
+            }
+        }
+        scrollTo(i);
     }
 }
 
@@ -302,7 +324,7 @@ void ScreenWindow::updateCurrentLine()
     if (_currentLine > 0) {
         _currentLine -= _screen->getOldTotalLines() - lineCount();
     }
-    _currentLine = qBound(0, _currentLine, lineCount() - windowLines());
+    _currentLine = currentLine();
 }
 
 void ScreenWindow::notifyOutputChanged()
@@ -318,8 +340,7 @@ void ScreenWindow::notifyOutputChanged()
         // lines of output - in this case the screen
         // window's current line number will need to
         // be adjusted - otherwise the output will scroll
-        _currentLine = qMax(0, _currentLine
-                            -_screen->droppedLines());
+        _currentLine = qMax(0, _currentLine - _screen->droppedLines());
 
         // ensure that the screen window's current position does
         // not go beyond the bottom of the screen
@@ -330,3 +351,5 @@ void ScreenWindow::notifyOutputChanged()
 
     Q_EMIT outputChanged();
 }
+
+#include "moc_ScreenWindow.cpp"

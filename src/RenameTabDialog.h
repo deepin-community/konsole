@@ -8,14 +8,17 @@
 #define RENAMETABDIALOG_H
 
 // KDE
+#include "konsoleprivate_export.h"
 #include <QDialog>
 
-namespace Ui {
+namespace Ui
+{
 class RenameTabDialog;
 }
 
-namespace Konsole {
-class RenameTabDialog : public QDialog
+namespace Konsole
+{
+class KONSOLEPRIVATE_EXPORT RenameTabDialog : public QDialog
 {
     Q_OBJECT
 

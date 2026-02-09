@@ -8,9 +8,6 @@
 #define PROFILESETTINGS_H
 
 // Qt
-#include <QStyledItemDelegate>
-#include <QSet>
-#include <QKeySequenceEdit>
 #include <QExplicitlySharedDataPointer>
 
 // KDE
@@ -23,7 +20,8 @@ class QItemSelection;
 class QStandardItem;
 class QStandardItemModel;
 
-namespace Konsole {
+namespace Konsole
+{
 class Profile;
 
 /**
@@ -42,21 +40,10 @@ public:
     explicit ProfileSettings(QWidget *parent = nullptr);
     ~ProfileSettings() override;
 
-    /**
-     * Specifies whether the shortcut editor should be show.
-     * The shortcut editor allows shortcuts to be associated with
-     * profiles.  When a shortcut is changed, the dialog will call
-     * SessionManager::instance()->setShortcut() to update the shortcut
-     * associated with the profile.
-     *
-     * By default the editor is visible.
-     */
-    void setShortcutEditorVisible(bool visible);
-
-protected:
-
 private Q_SLOTS:
+    friend class MainWindow;
     void slotAccepted();
+
     void deleteSelected();
     void setSelectedAsDefault();
     void createProfile();
@@ -71,9 +58,6 @@ private Q_SLOTS:
 
 private:
     QExplicitlySharedDataPointer<Profile> currentProfile() const;
-
-    bool isProfileDeletable(QExplicitlySharedDataPointer<Profile> profile) const;
-    bool isProfileWritable(QExplicitlySharedDataPointer<Profile> profile) const;
 
     // updates the profile table to be in sync with the
     // session manager

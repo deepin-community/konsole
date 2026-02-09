@@ -11,26 +11,32 @@
 
 // Qt
 #include <QKeySequence>
-#include <QHash>
 #include <QList>
-#include <QSet>
+#include <QLoggingCategory>
 #include <QStringList>
-#include <QVariant>
-#include <QStack>
+
+#include <KSharedConfig>
+
+#include <vector>
 
 // Konsole
 #include "Profile.h"
 
-namespace Konsole {
+Q_DECLARE_LOGGING_CATEGORY(KonsoleProfileDebug)
+
+namespace Konsole
+{
 /**
  * Manages profiles which specify various settings for terminal sessions
  * and their displays.
  */
-class KONSOLEPROFILE_EXPORT ProfileManager : public QObject
+class KONSOLEPRIVATE_EXPORT ProfileManager : public QObject
 {
     Q_OBJECT
 
 public:
+    using Iterator = std::vector<Profile::Ptr>::const_iterator;
+
     /**
      * Constructs a new profile manager and loads information about the available
      * profiles.
@@ -51,7 +57,7 @@ public:
      * Returns a list of all available profiles
      *
      * Initially only the profile currently set as the default is loaded.
-    *
+     *
      * When this method is called, it calls loadAllProfiles() internally to
      * ensure all available profiles are loaded and usable.
      */
@@ -63,20 +69,13 @@ public:
     QList<Profile::Ptr> loadedProfiles() const;
 
     /**
-     * Loads all available profiles.  This involves reading each
-     * profile configuration file from disk and parsing it.
-     * Therefore it should only be done when necessary.
-     */
-    void loadAllProfiles();
-
-    /**
      * Loads a profile from the specified path and registers
      * it with the ProfileManager.
      *
      * @p path may be relative or absolute.  The path may just be the
      * base name of the profile to load (eg. if the profile's full path
-     * is "<konsole data dir>/My Profile.profile" then both
-     * "konsole/My Profile.profile" , "My Profile.profile" and
+     * is "<konsole data dir>/My Profile.profile" then any of the
+     * "konsole/My Profile.profile", "My Profile.profile" and
      * "My Profile" will be accepted)
      *
      * @return Pointer to a profile which can be passed to
@@ -86,12 +85,11 @@ public:
     Profile::Ptr loadProfile(const QString &shortPath);
 
     /**
-     * This creates a profile based on the fallback profile, it's shown
-     * as "Default". This is a special profile as it's not saved on disk
-     * but rather created from code in the Profile class, based on the default
-     * profile settings.
+     * Initialize built-in profile. It's shown as "Built-in". This is a
+     * special profile as it's not saved on disk but rather created from
+     * code in the Profile class, based on the default profile settings.
      */
-    void initFallbackProfile();
+    void initBuiltinProfile();
 
     /**
      * Searches for available profiles on-disk and returns a list
@@ -132,8 +130,7 @@ public:
      * set this to false if you want to preview possible changes to a profile but do not
      * wish to make them permanent.
      */
-    void changeProfile(Profile::Ptr profile, QHash<Profile::Property, QVariant> propertyMap,
-                       bool persistent = true);
+    void changeProfile(Profile::Ptr profile, const Profile::PropertyMap &propertyMap, bool persistent = true);
 
     /**
      * Sets the @p profile as the default profile for creating new sessions
@@ -141,23 +138,16 @@ public:
     void setDefaultProfile(const Profile::Ptr &profile);
 
     /**
-     * Returns a Profile object describing the default profile
+     * Returns the current default profile.
      */
     Profile::Ptr defaultProfile() const;
 
     /**
-     * Returns a Profile object with hard-coded settings which is always available.
-     * This can be used as a parent for new profiles which provides suitable default settings
-     * for all properties.
+     * Returns a Profile object with some built-in sane defaults.
+     * It is always available, and it is NOT loaded from or saved to a file.
+     * This can be used as a parent for new profiles.
      */
-    Profile::Ptr fallbackProfile() const;
-
-    /**
-     * Sorts @p list of profiles alphabetically.
-     *
-     * @param list The profiles list to sort
-     */
-    void sortProfiles(QList<Profile::Ptr> &list);
+    Profile::Ptr builtinProfile() const;
 
     /**
      * Associates a shortcut with a particular profile.
@@ -171,6 +161,9 @@ public:
      * Creates a unique name for a new profile, e.g. "Profile 1", "Profile 2" ...etc.
      */
     QString generateUniqueName() const;
+
+    Iterator nextProfile(const Profile::Ptr &profile) const;
+    Iterator prevProfile(const Profile::Ptr &profile) const;
 
 Q_SIGNALS:
 
@@ -190,7 +183,7 @@ Q_SIGNALS:
     void shortcutChanged(const Profile::Ptr &profile, const QKeySequence &newShortcut);
 
 public Q_SLOTS:
-    /** Saves settings (shortcuts, default profile etc.) to disk. */
+    /** Saves settings (currently only profile shortcuts) to disk. */
     void saveSettings();
 
 protected Q_SLOTS:
@@ -199,6 +192,13 @@ private Q_SLOTS:
 
 private:
     Q_DISABLE_COPY(ProfileManager)
+
+    /**
+     * Loads all available profiles. This involves reading each
+     * profile configuration file from disk and parsing it.
+     * Therefore it should only be done when necessary.
+     */
+    void loadAllProfiles(const QString &defaultProfileFileName = {});
 
     // loads the mappings between shortcut key sequences and
     // profile paths
@@ -218,24 +218,31 @@ private:
     // otherwise
     QString saveProfile(const Profile::Ptr &profile);
 
-    QSet<Profile::Ptr> _profiles;  // list of all loaded profiles
+    // Sorts _profiles by profile name
+    void sortProfiles();
+
+    // Uses std::find to find "profile" _profiles
+    Iterator findProfile(const Profile::Ptr &profile) const;
+
+    // A list of all loaded profiles, sorted by profile name
+    std::vector<Profile::Ptr> _profiles;
 
     Profile::Ptr _defaultProfile;
-    Profile::Ptr _fallbackProfile;
-
-    bool _loadedAllProfiles; // set to true after loadAllProfiles has been called
+    Profile::Ptr _builtinProfile;
 
     struct ShortcutData {
         Profile::Ptr profileKey;
-        QString profilePath;
+        QKeySequence keySeq;
     };
-    QMap<QKeySequence, ShortcutData> _shortcuts; // shortcut keys -> profile path
+    std::vector<ShortcutData> _shortcuts;
 
-    // finds out if it's a internal profile or an external one,
-    // fixing the path to point to the correct location for the profile.
-    QString normalizePath(const QString& path) const;
+    // Set to true when setShortcut() is called so that when the ProfileSettings
+    // dialog is accepted the profiles shortcut changes are saved
+    bool _profileShortcutsChanged = false;
+
+    KSharedConfigPtr m_config;
 };
 
 }
 
-#endif //PROFILEMANAGER_H
+#endif // PROFILEMANAGER_H

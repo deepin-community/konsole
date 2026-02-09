@@ -12,7 +12,7 @@
 #include <QStringList>
 
 // KDE
-#include <qtest.h>
+#include <QTest>
 
 using namespace Konsole;
 
@@ -106,3 +106,5 @@ void ShellCommandTest::testEmptyCommand()
 }
 
 QTEST_GUILESS_MAIN(ShellCommandTest)
+
+#include "moc_ShellCommandTest.cpp"

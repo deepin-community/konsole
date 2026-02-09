@@ -21,7 +21,7 @@
 using namespace Konsole;
 
 // FIXME: A dup line from Profile.cpp - redo these
-static const char GENERAL_GROUP[]     = "General";
+static const char GENERAL_GROUP[] = "General";
 
 ProfileWriter::ProfileWriter() = default;
 ProfileWriter::~ProfileWriter() = default;
@@ -31,34 +31,31 @@ QString ProfileWriter::getPath(const Profile::Ptr &profile)
 {
     // If any changes are made to this location, check that programs using
     // the Konsole part can write/save profiles
-    static const QString localDataLocation = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/konsole");
+    static const QString localDataLocation = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QLatin1String("/konsole");
 
-    return localDataLocation % QLatin1String("/") % profile->untranslatedName() % QLatin1String(".profile");
+    return localDataLocation + QLatin1Char('/') + profile->untranslatedName() + QLatin1String(".profile");
 }
-void ProfileWriter::writeProperties(KConfig& config,
-                                        const Profile::Ptr &profile,
-                                        const Profile::PropertyInfo* properties)
+
+void ProfileWriter::writeProperties(KConfig &config, const Profile::Ptr &profile)
 {
-    const char* groupName = nullptr;
+    const char *groupName = nullptr;
     KConfigGroup group;
 
-    while (properties->name != nullptr) {
-        if (properties->group != nullptr) {
-            if (groupName == nullptr || qstrcmp(groupName, properties->group) != 0) {
-                group = config.group(properties->group);
-                groupName = properties->group;
+    for (const Profile::PropertyInfo &info : Profile::DefaultProperties) {
+        if (info.group != nullptr) {
+            if (groupName == nullptr || qstrcmp(groupName, info.group) != 0) {
+                group = config.group(QLatin1String(info.group));
+                groupName = info.group;
             }
 
-            if (profile->isPropertySet(properties->property)) {
-                group.writeEntry(QLatin1String(properties->name),
-                                 profile->property<QVariant>(properties->property));
+            if (profile->isPropertySet(info.property)) {
+                group.writeEntry(QLatin1String(info.name), profile->property<QVariant>(info.property));
             }
         }
-
-        properties++;
     }
 }
-bool ProfileWriter::writeProfile(const QString& path , const Profile::Ptr &profile)
+
+bool ProfileWriter::writeProfile(const QString &path, const Profile::Ptr &profile)
 {
     KConfig config(path, KConfig::NoGlobals);
 
@@ -66,7 +63,7 @@ bool ProfileWriter::writeProfile(const QString& path , const Profile::Ptr &profi
         return false;
     }
 
-    KConfigGroup general = config.group(GENERAL_GROUP);
+    KConfigGroup general = config.group(QLatin1String(GENERAL_GROUP));
 
     // Parent profile if set, when loading the profile in future, the parent
     // must be loaded as well if it exists.
@@ -74,14 +71,12 @@ bool ProfileWriter::writeProfile(const QString& path , const Profile::Ptr &profi
         general.writeEntry("Parent", profile->parent()->path());
     }
 
-    if (profile->isPropertySet(Profile::Command)
-            || profile->isPropertySet(Profile::Arguments)) {
-        general.writeEntry("Command",
-                           ShellCommand(profile->command(), profile->arguments()).fullCommand());
-     }
+    if (profile->isPropertySet(Profile::Command) || profile->isPropertySet(Profile::Arguments)) {
+        general.writeEntry("Command", ShellCommand(profile->command(), profile->arguments()).fullCommand());
+    }
 
     // Write remaining properties
-    writeProperties(config, profile, Profile::DefaultPropertyNames);
+    writeProperties(config, profile);
 
     return true;
 }

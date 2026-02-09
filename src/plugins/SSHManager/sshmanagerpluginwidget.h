@@ -8,25 +8,29 @@
 #ifndef SSSHMANAGERPLUGINWIDGET_H
 #define SSSHMANAGERPLUGINWIDGET_H
 
+#include <QModelIndex>
 #include <QWidget>
 #include <memory>
 
 #include "sshconfigurationdata.h"
 
-namespace Ui {
-    class SSHTreeWidget;
+namespace Ui
+{
+class SSHTreeWidget;
 }
 
-namespace Konsole {
-    class SessionController;
+namespace Konsole
+{
+class SessionController;
 }
 class SSHManagerModel;
 
-class SSHManagerTreeWidget : public QWidget {
+class SSHManagerTreeWidget : public QWidget
+{
     Q_OBJECT
 public:
-    SSHManagerTreeWidget(QWidget *parent = nullptr);
-    ~SSHManagerTreeWidget();
+    explicit SSHManagerTreeWidget(QWidget *parent = nullptr);
+    ~SSHManagerTreeWidget() override;
 
     // shows the panel for add a new ssh info.
     Q_SLOT void showInfoPane();
@@ -56,12 +60,18 @@ public:
     void setEditComponentsEnabled(bool enabled);
 
     void setModel(SSHManagerModel *model);
-    void triggerRemove();
+    void triggerDelete();
     void setCurrentController(Konsole::SessionController *controller);
-    void connectRequested(const QModelIndex& idx);
     void handleImportedData(bool isImported);
 
+    Q_SIGNAL void quickAccessShortcutChanged(QKeySequence shortcut);
+
+protected:
+    void showEvent(QShowEvent *) override;
+
 private:
+    void updateProfileList();
+
     std::pair<bool, QString> checkFields() const;
     SSHConfigurationData info() const;
 

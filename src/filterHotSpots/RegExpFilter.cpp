@@ -7,16 +7,14 @@
 
 #include "RegExpFilter.h"
 
-
 #include "RegExpFilterHotspot.h"
 
 using namespace Konsole;
 
-RegExpFilter::RegExpFilter() :
-    _searchText(QRegularExpression())
+RegExpFilter::RegExpFilter()
+    : _searchText(QRegularExpression())
 {
 }
-
 
 void RegExpFilter::setRegExp(const QRegularExpression &regExp)
 {
@@ -40,17 +38,15 @@ void RegExpFilter::process()
     }
 
     QRegularExpressionMatchIterator iterator(_searchText.globalMatch(*text));
+    int prevline = 0;
     while (iterator.hasNext()) {
         QRegularExpressionMatch match(iterator.next());
-        std::pair<int, int> start = getLineColumn(match.capturedStart());
-        std::pair<int, int> end = getLineColumn(match.capturedEnd());
+        std::pair<int, int> start = getLineColumn(prevline, match.capturedStart());
+        prevline = start.first;
+        std::pair<int, int> end = getLineColumn(prevline, match.capturedEnd());
+        prevline = end.first;
 
-        QSharedPointer<HotSpot> spot(
-            newHotSpot(start.first, start.second,
-                       end.first, end.second,
-                       match.capturedTexts()
-            )
-        );
+        QSharedPointer<HotSpot> spot(newHotSpot(start.first, start.second, end.first, end.second, match.capturedTexts()));
 
         if (spot == nullptr) {
             continue;
@@ -60,9 +56,7 @@ void RegExpFilter::process()
     }
 }
 
-QSharedPointer<HotSpot> RegExpFilter::newHotSpot(int startLine, int startColumn, int endLine,
-                                                int endColumn, const QStringList &capturedTexts)
+QSharedPointer<HotSpot> RegExpFilter::newHotSpot(int startLine, int startColumn, int endLine, int endColumn, const QStringList &capturedTexts)
 {
-    return QSharedPointer<HotSpot>(new RegExpFilterHotSpot(startLine, startColumn,
-                                     endLine, endColumn, capturedTexts));
+    return QSharedPointer<HotSpot>(new RegExpFilterHotSpot(startLine, startColumn, endLine, endColumn, capturedTexts));
 }

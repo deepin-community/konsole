@@ -17,33 +17,33 @@
 using namespace Konsole;
 
 const TabTitleFormatButton::Element TabTitleFormatButton::_localElements[] = {
-    { QStringLiteral("%n"), I18N_NOOP("Program Name: %n") },
-    { QStringLiteral("%d"), I18N_NOOP("Current Directory (Short): %d") },
-    { QStringLiteral("%D"), I18N_NOOP("Current Directory (Long): %D") },
-    { QStringLiteral("%w"), I18N_NOOP("Window Title Set by Shell: %w") },
-    { QStringLiteral("%#"), I18N_NOOP("Session Number: %#") },
-    { QStringLiteral("%u"), I18N_NOOP("User Name: %u") },
-    { QStringLiteral("%h"), I18N_NOOP("Local Host: %h") },
-    { QStringLiteral("%B"), I18N_NOOP("User's Bourne prompt sigil: %B") } //  ($, or # for superuser)
+
+    {QStringLiteral("%n"), kli18n("Program Name: %n")},
+    {QStringLiteral("%d"), kli18n("Current Directory (Short): %d")},
+    {QStringLiteral("%D"), kli18n("Current Directory (Long): %D")},
+    {QStringLiteral("%w"), kli18n("Window Title Set by Shell: %w")},
+    {QStringLiteral("%#"), kli18n("Session Number: %#")},
+    {QStringLiteral("%u"), kli18n("User Name: %u")},
+    {QStringLiteral("%h"), kli18n("Local Host: %h")},
+    {QStringLiteral("%B"), kli18n("User's Bourne prompt sigil: %B")}, //  ($, or # for superuser)
 };
-const int TabTitleFormatButton::_localElementCount
-    = sizeof(_localElements) / sizeof(TabTitleFormatButton::Element);
+
+const int TabTitleFormatButton::_localElementCount = sizeof(_localElements) / sizeof(TabTitleFormatButton::Element);
 
 const TabTitleFormatButton::Element TabTitleFormatButton::_remoteElements[] = {
-    { QStringLiteral("%u"), I18N_NOOP("User Name: %u") },
-    { QStringLiteral("%U"), I18N_NOOP("User Name@ (if given): %U") },
-    { QStringLiteral("%h"), I18N_NOOP("Remote Host (Short): %h") },
-    { QStringLiteral("%H"), I18N_NOOP("Remote Host (Long): %H") },
-    { QStringLiteral("%c"), I18N_NOOP("Command and arguments: %c") },
-    { QStringLiteral("%w"), I18N_NOOP("Window Title Set by Shell: %w") },
-    { QStringLiteral("%#"), I18N_NOOP("Session Number: %#") }
+    {QStringLiteral("%u"), kli18n("User Name: %u")},
+    {QStringLiteral("%U"), kli18n("User Name@ (if given): %U")},
+    {QStringLiteral("%h"), kli18n("Remote Host (Short): %h")},
+    {QStringLiteral("%H"), kli18n("Remote Host (Long): %H")},
+    {QStringLiteral("%c"), kli18n("Command and arguments: %c")},
+    {QStringLiteral("%w"), kli18n("Window Title Set by Shell: %w")},
+    {QStringLiteral("%#"), kli18n("Session Number: %#")},
 };
-const int TabTitleFormatButton::_remoteElementCount
-    = sizeof(_remoteElements) / sizeof(TabTitleFormatButton::Element);
+const int TabTitleFormatButton::_remoteElementCount = sizeof(_remoteElements) / sizeof(TabTitleFormatButton::Element);
 
-TabTitleFormatButton::TabTitleFormatButton(QWidget *parent) :
-    QPushButton(parent),
-    _context(Session::LocalTabTitle)
+TabTitleFormatButton::TabTitleFormatButton(QWidget *parent)
+    : QPushButton(parent)
+    , _context(Session::LocalTabTitle)
 {
     setText(i18n("Insert"));
     setMenu(new QMenu());
@@ -83,7 +83,7 @@ void TabTitleFormatButton::setContext(Session::TabTitleContext titleContext)
     menuActions.reserve(count);
 
     for (int i = 0; i < count; i++) {
-        QAction *action = new QAction(i18n(array[i].description), this);
+        auto *action = new QAction(array[i].description.toString(), this);
         action->setData(array[i].element);
         menuActions << action;
     }
@@ -95,3 +95,5 @@ Session::TabTitleContext TabTitleFormatButton::context() const
 {
     return _context;
 }
+
+#include "moc_TabTitleFormatButton.cpp"

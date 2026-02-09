@@ -9,44 +9,64 @@
 
 #include "konsoledebug.h"
 
-// System
-#include <termios.h>
-#include <csignal>
-
 // Qt
 #include <QStringList>
 #include <qplatformdefs.h>
+
+#ifndef Q_OS_WIN
+
+// System
+#include <csignal>
+#include <errno.h>
+#include <sys/ioctl.h> //ioctl() and TIOCSWINSZ
+#include <termios.h>
 
 // KDE
 #include <KPtyDevice>
 
 using Konsole::Pty;
 
-Pty::Pty(int masterFd, QObject *aParent) :
-    KPtyProcess(masterFd, aParent)
+Pty::Pty(QObject *aParent)
+    : Pty(-1, aParent)
 {
-    init();
 }
 
-Pty::Pty(QObject *aParent) :
-    KPtyProcess(aParent)
+Pty::Pty(int masterFd, QObject *aParent)
+    : KPtyProcess(masterFd, aParent)
 {
-    init();
-}
+    // Must call parent class child process modifier, as it sets file descriptors ...etc
+    auto parentChildProcModifier = KPtyProcess::childProcessModifier();
+    setChildProcessModifier([parentChildProcModifier = std::move(parentChildProcModifier)]() {
+        if (parentChildProcModifier) {
+            parentChildProcModifier();
+        }
 
-void Pty::init()
-{
+        // reset all signal handlers
+        // this ensures that terminal applications respond to
+        // signals generated via key sequences such as Ctrl+C
+        // (which sends SIGINT)
+        struct sigaction action;
+        sigemptyset(&action.sa_mask);
+        action.sa_handler = SIG_DFL;
+        action.sa_flags = 0;
+        for (int signal = 1; signal < NSIG; signal++) {
+            sigaction(signal, &action, nullptr);
+        }
+    });
+
     _windowColumns = 0;
     _windowLines = 0;
+    _windowWidth = 0;
+    _windowHeight = 0;
     _eraseChar = 0;
-    _xonXoff = true;
+    _xon = true;
     _utf8 = true;
 
     setEraseChar(_eraseChar);
-    setFlowControlEnabled(_xonXoff);
+    setFlowControlEnabled(_xon);
     setUtf8Mode(_utf8);
 
-    setWindowSize(_windowColumns, _windowLines);
+    setWindowSize(_windowColumns, _windowLines, _windowWidth, _windowHeight);
 
     setUseUtmp(true);
     setPtyChannels(KPtyProcess::AllChannels);
@@ -75,16 +95,18 @@ void Pty::dataReceived()
         return;
     }
 
-    Q_EMIT receivedData(data.constData(), data.count());
+    Q_EMIT receivedData(data.constData(), data.length());
 }
 
-void Pty::setWindowSize(int columns, int lines)
+void Pty::setWindowSize(int columns, int lines, int width, int height)
 {
     _windowColumns = columns;
     _windowLines = lines;
+    _windowWidth = width;
+    _windowHeight = height;
 
     if (pty()->masterFd() >= 0) {
-        pty()->setWinSize(lines, columns);
+        pty()->setWinSize(_windowLines, _windowColumns, _windowHeight, _windowWidth);
     }
 }
 
@@ -93,17 +115,25 @@ QSize Pty::windowSize() const
     return {_windowColumns, _windowLines};
 }
 
+QSize Pty::pixelSize() const
+{
+    return {_windowWidth, _windowHeight};
+}
+
 void Pty::setFlowControlEnabled(bool enable)
 {
-    _xonXoff = enable;
+    // Only set IXON flow control ^S ^Q capabilities on the master
+    // side.  IXOFF flow control is not used by PTYs, that's for
+    // hardware terminals such as those working over RS232.
+    _xon = enable;
 
     if (pty()->masterFd() >= 0) {
         struct ::termios ttmode;
         pty()->tcGetAttr(&ttmode);
         if (enable) {
-            ttmode.c_iflag |= (IXOFF | IXON);
+            ttmode.c_iflag |= IXON;
         } else {
-            ttmode.c_iflag &= ~(IXOFF | IXON);
+            ttmode.c_iflag &= ~IXON;
         }
 
         if (!pty()->tcSetAttr(&ttmode)) {
@@ -117,11 +147,10 @@ bool Pty::flowControlEnabled() const
     if (pty()->masterFd() >= 0) {
         struct ::termios ttmode;
         pty()->tcGetAttr(&ttmode);
-        return ((ttmode.c_iflag & IXOFF) != 0U)
-               && ((ttmode.c_iflag & IXON) != 0U);
+        return ((ttmode.c_iflag & IXON) != 0U);
     } else {
         qCDebug(KonsoleDebug) << "Unable to get flow control status, terminal not connected.";
-        return _xonXoff;
+        return _xon;
     }
 }
 
@@ -219,16 +248,11 @@ void Pty::addEnvironmentVariables(const QStringList &environmentVariables)
     }
 }
 
-int Pty::start(const QString &programName, const QStringList &programArguments,
-               const QStringList &environmentList)
+int Pty::start(const QString &programName, const QStringList &programArguments, const QStringList &environmentList)
 {
     clearProgram();
 
-    // For historical reasons, the first argument in programArguments is the
-    // name of the program to execute, so create a list consisting of all
-    // but the first argument to pass to setProgram()
-    Q_ASSERT(programArguments.count() >= 1);
-    setProgram(programName, programArguments.mid(1));
+    setProgram(programName, programArguments);
 
     addEnvironmentVariables(environmentList);
 
@@ -243,8 +267,7 @@ int Pty::start(const QString &programName, const QStringList &programArguments,
     // does not have a translation for
     //
     // BR:149300
-    setEnv(QStringLiteral("LANGUAGE"), QString(),
-           false /* do not overwrite existing value if any */);
+    setEnv(QStringLiteral("LANGUAGE"), QString(), false /* do not overwrite existing value if any */);
 
     KProcess::start();
 
@@ -261,15 +284,15 @@ void Pty::setWriteable(bool writeable)
     if (QT_STAT(pty()->ttyName(), &sbuf) == 0) {
         if (writeable) {
             if (::chmod(pty()->ttyName(), sbuf.st_mode | S_IWGRP) < 0) {
-                qCDebug(KonsoleDebug) << "Could not set writeable on "<<pty()->ttyName();
+                qCDebug(KonsoleDebug) << "Could not set writeable on " << pty()->ttyName();
             }
         } else {
             if (::chmod(pty()->ttyName(), sbuf.st_mode & ~(S_IWGRP | S_IWOTH)) < 0) {
-                qCDebug(KonsoleDebug) << "Could not unset writeable on "<<pty()->ttyName();
+                qCDebug(KonsoleDebug) << "Could not unset writeable on " << pty()->ttyName();
             }
         }
     } else {
-        qCDebug(KonsoleDebug) << "Could not stat "<<pty()->ttyName();
+        qCDebug(KonsoleDebug) << "Could not stat " << pty()->ttyName();
     }
 }
 
@@ -287,25 +310,154 @@ int Pty::foregroundProcessGroup() const
 
         if (foregroundPid != -1) {
             return foregroundPid;
+        } else {
+            qCWarning(KonsoleDebug, "Failed to get foreground process group id for %d: %s", master_fd, strerror(errno));
+            return 0;
         }
     }
+    qWarning(KonsoleDebug, "foregroundProcessGroup master_fd < 0");
 
     return 0;
 }
 
-void Pty::setupChildProcess()
-{
-    KPtyProcess::setupChildProcess();
+#else // Windows backend
 
-    // reset all signal handlers
-    // this ensures that terminal applications respond to
-    // signals generated via key sequences such as Ctrl+C
-    // (which sends SIGINT)
-    struct sigaction action;
-    sigemptyset(&action.sa_mask);
-    action.sa_handler = SIG_DFL;
-    action.sa_flags = 0;
-    for (int signal = 1; signal < NSIG; signal++) {
-        sigaction(signal, &action, nullptr);
+#include "ptyqt/conptyprocess.h"
+
+using Konsole::Pty;
+
+Pty::Pty(QObject *aParent)
+    : Pty(-1, aParent)
+{
+}
+
+Pty::Pty(int masterFd, QObject *aParent)
+    : QObject(aParent)
+{
+    Q_UNUSED(masterFd)
+
+    m_proc = std::make_unique<ConPtyProcess>();
+    if (!m_proc->isAvailable()) {
+        m_proc.reset();
+    }
+
+    _windowColumns = 0;
+    _windowLines = 0;
+    _windowWidth = 0;
+    _windowHeight = 0;
+    _eraseChar = 0;
+    _xon = true;
+    _utf8 = true;
+
+    setEraseChar(_eraseChar);
+}
+
+Pty::~Pty() = default;
+
+void Pty::sendData(const QByteArray &data)
+{
+    if (m_proc) {
+        m_proc->write(data.constData(), data.length());
     }
 }
+
+void Pty::dataReceived()
+{
+    if (m_proc) {
+        auto data = m_proc->readAll();
+        Q_EMIT receivedData(data.constData(), data.length());
+    }
+}
+
+void Pty::setWindowSize(int columns, int lines, int, int)
+{
+    if (m_proc && isRunning())
+        m_proc->resize(columns, lines);
+}
+
+QSize Pty::windowSize() const
+{
+    if (!m_proc) {
+        return {};
+    }
+    auto s = m_proc->size();
+    return QSize(s.first, s.second);
+}
+
+QSize Pty::pixelSize() const
+{
+    return QSize();
+}
+
+void Pty::setFlowControlEnabled(bool enable)
+{
+    _xon = enable;
+}
+
+bool Pty::flowControlEnabled() const
+{
+    return false;
+}
+
+void Pty::setUtf8Mode(bool)
+{
+}
+
+void Pty::setEraseChar(char eChar)
+{
+    _eraseChar = eChar;
+}
+
+char Pty::eraseChar() const
+{
+    return _eraseChar;
+}
+
+void Pty::setInitialWorkingDirectory(const QString & /*dir*/)
+{
+}
+
+void Pty::addEnvironmentVariables(const QStringList & /*environmentVariables*/)
+{
+}
+
+int Pty::start(const QString &program, const QStringList &arguments, const QString &workingDir, const QStringList &environment, int cols, int lines)
+{
+    if (!m_proc || !m_proc->isAvailable()) {
+        return -1;
+    }
+    bool res = m_proc->startProcess(program, arguments, workingDir, environment, cols, lines);
+    if (!res) {
+        return -1;
+    } else {
+        auto n = m_proc->notifier();
+        connect(n, &QIODevice::readyRead, this, &Pty::dataReceived);
+        connect(m_proc.get(), &IPtyProcess::exited, this, [this] {
+            Q_EMIT finished(exitCode(), QProcess::NormalExit);
+        });
+        connect(n, &QIODevice::aboutToClose, this, [this] {
+            Q_EMIT finished(exitCode(), QProcess::NormalExit);
+        });
+    }
+    return 0;
+}
+
+void Pty::setWriteable(bool)
+{
+}
+
+void Pty::closePty()
+{
+    if (m_proc) {
+        m_proc->kill();
+    }
+}
+
+int Pty::foregroundProcessGroup() const
+{
+    return 0;
+}
+
+#endif
+
+#include "moc_Pty.cpp"

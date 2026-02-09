@@ -8,18 +8,18 @@
 #include "Part.h"
 
 // Qt
-#include <QStringList>
 #include <QDir>
 #include <QKeyEvent>
 #include <QMetaEnum>
+#include <QStringList>
 #include <QUrl>
 
 // KDE
-#include <QAction>
 #include <KActionCollection>
-#include <KPluginFactory>
-#include <KLocalizedString>
 #include <KConfigDialog>
+#include <KLocalizedString>
+#include <KPluginFactory>
+#include <QAction>
 
 // Konsole
 #include "Emulation.h"
@@ -30,31 +30,28 @@
 #include "session/SessionManager.h"
 #include "settings/PartInfo.h"
 #include "settings/ProfileSettings.h"
-#include "widgets/EditProfileDialog.h"
 #include "terminalDisplay/TerminalDisplay.h"
+#include "widgets/EditProfileDialog.h"
 #include "widgets/ViewContainer.h"
 
 using namespace Konsole;
 
-K_PLUGIN_FACTORY_WITH_JSON(KonsolePartFactory,
-                           "konsolepart.json",
-                           registerPlugin<Konsole::Part>();)
+K_PLUGIN_FACTORY_WITH_JSON(KonsolePartFactory, "konsolepart.json", registerPlugin<Konsole::Part>();)
 
-Part::Part(QWidget *parentWidget, QObject *parent, const QVariantList &) :
-    KParts::ReadOnlyPart(parent),
-    _viewManager(nullptr),
-    _pluggedController(nullptr)
+Part::Part(QObject *parent, const QVariantList &)
+    : KParts::ReadOnlyPart(parent)
+    , _viewManager(nullptr)
+    , _pluggedController(nullptr)
 {
     // create view widget
     _viewManager = new ViewManager(this, actionCollection());
     _viewManager->setNavigationMethod(ViewManager::NoNavigation);
 
-    connect(_viewManager, &Konsole::ViewManager::activeViewChanged, this,
-            &Konsole::Part::activeViewChanged);
+    connect(_viewManager, &Konsole::ViewManager::activeViewChanged, this, &Konsole::Part::activeViewChanged);
     connect(_viewManager, &Konsole::ViewManager::empty, this, &Konsole::Part::terminalExited);
     connect(_viewManager, &Konsole::ViewManager::newViewRequest, this, &Konsole::Part::newTab);
 
-    _viewManager->widget()->setParent(parentWidget);
+    _viewManager->widget()->setParent(widget());
 
     setWidget(_viewManager->widget());
     actionCollection()->addAssociatedWidget(_viewManager->widget());
@@ -63,17 +60,16 @@ Part::Part(QWidget *parentWidget, QObject *parent, const QVariantList &) :
         action->setShortcutContext(Qt::WidgetWithChildrenShortcut);
     }
 
-    // Enable translucency support.
-    _viewManager->widget()->setAttribute(Qt::WA_TranslucentBackground, true);
+    // Enable translucency support if supported by the app.
+    if (_viewManager->widget()->window() && _viewManager->widget()->window()->testAttribute(Qt::WA_TranslucentBackground)) {
+        _viewManager->widget()->setAttribute(Qt::WA_TranslucentBackground, true);
+    }
 
     // create basic session
     createSession();
 }
 
-Part::~Part()
-{
-    ProfileManager::instance()->saveSettings();
-}
+Part::~Part() = default;
 
 bool Part::openFile()
 {
@@ -181,7 +177,6 @@ QString Part::currentWorkingDirectory() const
     return activeSession()->currentWorkingDirectory();
 }
 
-#ifdef USE_TERMINALINTERFACEV2
 QVariant Part::profileProperty(const QString &profileProperty) const
 {
     const auto metaEnum = QMetaEnum::fromType<Profile::Property>();
@@ -207,9 +202,8 @@ QString Part::currentProfileName() const
 
 bool Part::setCurrentProfile(const QString &profileName)
 {
-
     Profile::Ptr profile;
-    for(auto p : ProfileManager::instance()->allProfiles()) {
+    for (auto p : ProfileManager::instance()->allProfiles()) {
         if (p->name() == profileName) {
             profile = p;
             break;
@@ -223,7 +217,6 @@ bool Part::setCurrentProfile(const QString &profileName)
     SessionManager::instance()->setSessionProfile(activeSession(), profile);
     return currentProfileName() == profileName;
 }
-#endif
 
 void Part::createSession(const QString &profileName, const QString &directory)
 {
@@ -253,20 +246,16 @@ void Part::activeViewChanged(SessionController *controller)
     // remove existing controller
     if (_pluggedController != nullptr) {
         removeChildClient(_pluggedController);
-        disconnect(_pluggedController, &Konsole::SessionController::titleChanged, this,
-                   &Konsole::Part::activeViewTitleChanged);
-        disconnect(_pluggedController, &Konsole::SessionController::currentDirectoryChanged, this,
-                   &Konsole::Part::currentDirectoryChanged);
+        disconnect(_pluggedController, &Konsole::SessionController::titleChanged, this, &Konsole::Part::activeViewTitleChanged);
+        disconnect(_pluggedController, &Konsole::SessionController::currentDirectoryChanged, this, &Konsole::Part::currentDirectoryChanged);
     }
 
     // insert new controller
     insertChildClient(controller);
 
-    connect(controller, &Konsole::SessionController::titleChanged, this,
-            &Konsole::Part::activeViewTitleChanged);
+    connect(controller, &Konsole::SessionController::titleChanged, this, &Konsole::Part::activeViewTitleChanged);
     activeViewTitleChanged(controller);
-    connect(controller, &Konsole::SessionController::currentDirectoryChanged, this,
-            &Konsole::Part::currentDirectoryChanged);
+    connect(controller, &Konsole::SessionController::currentDirectoryChanged, this, &Konsole::Part::currentDirectoryChanged);
 
     disconnect(controller->view(), &TerminalDisplay::overrideShortcutCheck, this, &Part::overrideTerminalShortcut);
     connect(controller->view(), &TerminalDisplay::overrideShortcutCheck, this, &Part::overrideTerminalShortcut);
@@ -279,8 +268,7 @@ void Part::overrideTerminalShortcut(QKeyEvent *event, bool &override)
     // Shift+Insert is commonly used as the alternate shortcut for
     // pasting in KDE apps(including konsole), so it deserves some
     // special treatment.
-    if (((event->modifiers() & Qt::ShiftModifier) != 0U)
-        && (event->key() == Qt::Key_Insert)) {
+    if (((event->modifiers() & Qt::ShiftModifier) != 0U) && (event->key() == Qt::Key_Insert)) {
         override = false;
         return;
     }
@@ -302,21 +290,14 @@ void Part::showManageProfilesDialog(QWidget *parent)
         return;
     }
 
-    KConfigDialog *settingsDialog = new KConfigDialog(parent, QStringLiteral("konsolepartmanageprofiles"),
-                                                      KonsoleSettings::self());
+    KConfigDialog *settingsDialog = new KConfigDialog(parent, QStringLiteral("konsolepartmanageprofiles"), KonsoleSettings::self());
     settingsDialog->setFaceType(KPageDialog::Tabbed);
 
     auto profileSettings = new ProfileSettings(settingsDialog);
-    settingsDialog->addPage(profileSettings,
-                            i18nc("@title Preferences page name",
-                                  "Profiles"),
-                            QStringLiteral("configure"));
+    settingsDialog->addPage(profileSettings, i18nc("@title Preferences page name", "Profiles"), QStringLiteral("configure"));
 
     auto partInfoSettings = new PartInfoSettings(settingsDialog);
-    settingsDialog->addPage(partInfoSettings,
-                            i18nc("@title Preferences page name",
-                                  "Part Info"),
-                            QStringLiteral("dialog-information"));
+    settingsDialog->addPage(partInfoSettings, i18nc("@title Preferences page name", "Part Info"), QStringLiteral("dialog-information"));
 
     settingsDialog->show();
 }
@@ -372,14 +353,11 @@ void Part::setMonitorSilenceEnabled(bool enabled)
 
     if (enabled) {
         activeSession()->setMonitorSilence(true);
-        connect(activeSession(), &Konsole::Session::notificationsChanged,
-                this, &Konsole::Part::notificationChanged,
-                Qt::UniqueConnection);
+        connect(activeSession(), &Konsole::Session::notificationsChanged, this, &Konsole::Part::notificationChanged, Qt::UniqueConnection);
     } else {
         activeSession()->setMonitorSilence(false);
         if (!activeSession()->isMonitorActivity()) {
-            disconnect(activeSession(), &Konsole::Session::notificationsChanged,
-                       this, &Konsole::Part::notificationChanged);
+            disconnect(activeSession(), &Konsole::Session::notificationsChanged, this, &Konsole::Part::notificationChanged);
         }
     }
 }
@@ -390,15 +368,11 @@ void Part::setMonitorActivityEnabled(bool enabled)
 
     if (enabled) {
         activeSession()->setMonitorActivity(true);
-        connect(activeSession(), &Konsole::Session::notificationsChanged,
-                this, &Konsole::Part::notificationChanged,
-                Qt::UniqueConnection);
+        connect(activeSession(), &Konsole::Session::notificationsChanged, this, &Konsole::Part::notificationChanged, Qt::UniqueConnection);
     } else {
         activeSession()->setMonitorActivity(false);
         if (!activeSession()->isMonitorSilence()) {
-            disconnect(activeSession(), &Konsole::Session::notificationsChanged,
-                       this,
-                       &Konsole::Part::notificationChanged);
+            disconnect(activeSession(), &Konsole::Session::notificationsChanged, this, &Konsole::Part::notificationChanged);
         }
     }
 }
@@ -418,3 +392,4 @@ void Part::notificationChanged(Session::Notification notification, bool enabled)
 }
 
 #include "Part.moc"
+#include "moc_Part.cpp"

@@ -19,17 +19,27 @@ class QDragEnterEvent;
 class QDropEvent;
 class QDragLeaveEvent;
 
-namespace Konsole {
+namespace Konsole
+{
 class TerminalDisplay;
 
-class ViewSplitterHandle : public QSplitterHandle {
+class ViewSplitterHandle : public QSplitterHandle
+{
     Q_OBJECT
 public:
     ViewSplitterHandle(Qt::Orientation orientation, QSplitter *parent);
+
 protected:
     void mousePressEvent(QMouseEvent *ev) override;
     void mouseReleaseEvent(QMouseEvent *ev) override;
     void mouseMoveEvent(QMouseEvent *ev) override;
+    void mouseDoubleClickEvent(QMouseEvent *ev) override;
+
+private:
+    /* For some reason, the first time we double-click on the splitter handle
+     * the second mouse press event is not fired, nor is the double click event.
+     * We use this counter to detect a double click. */
+    int mouseReleaseEventCounter;
 };
 
 /**
@@ -51,7 +61,10 @@ class KONSOLEPRIVATE_EXPORT ViewSplitter : public QSplitter
 public:
     explicit ViewSplitter(QWidget *parent = nullptr);
 
-    enum class AddBehavior {AddBefore, AddAfter};
+    enum class AddBehavior {
+        AddBefore,
+        AddAfter,
+    };
     /**
      * Locates the child ViewSplitter widget which currently has the focus
      * and inserts the container into it.
@@ -69,7 +82,11 @@ public:
      * @param behavior Specifies whether to add new terminal after current
      *                 tab or at end.
      */
-    void addTerminalDisplay(TerminalDisplay* terminalDisplay, Qt::Orientation containerOrientation, AddBehavior behavior = AddBehavior::AddAfter);
+    void addTerminalDisplay(TerminalDisplay *terminalDisplay, Qt::Orientation containerOrientation, AddBehavior behavior = AddBehavior::AddAfter);
+
+    void addTerminalDisplay(TerminalDisplay *terminalDisplay, int index = -1);
+
+    void addSplitter(ViewSplitter *splitter, int index = -1);
 
     /** Returns the child ViewSplitter widget which currently has the focus */
     ViewSplitter *activeSplitter();
@@ -91,10 +108,26 @@ public:
      */
     void toggleMaximizeCurrentTerminal();
 
-    void handleMinimizeMaximize(bool maximize);
+    /** Makes the current TerminalDisplay expanded to 100% of the view, while
+     * scaling the font size
+     */
+    void toggleZoomMaximizeCurrentTerminal();
+
+    /**
+     * Can be called on any ViewSplitter to find the top level splitter and ensure
+     * the active display isn't maximized. Do nothing if it's not maximized.
+     *
+     * Useful for ViewManager and TabbedViewContainer when removing or adding a
+     * display to the hierarchy so that the layout is reflowed correctly.
+     */
+    void clearMaximized();
 
     /** returns the splitter that has no splitter as a parent. */
     ViewSplitter *getToplevelSplitter();
+
+    ViewSplitter *getChildSplitter(int id);
+
+    QString getChildWidgetsLayout();
 
     /**
      * Changes the size of the specified @p container by a given @p percentage.
@@ -114,17 +147,26 @@ public:
 
     void handleFocusDirection(Qt::Orientation orientation, int direction);
 
-    void childEvent(QChildEvent* event) override;
-    bool terminalMaximized() const { return m_terminalMaximized; }
+    void childEvent(QChildEvent *event) override;
+    bool terminalMaximized() const
+    {
+        return m_terminalMaximized;
+    }
 
     QSplitterHandle *createHandle() override;
 
-    QPoint mapToTopLevel(const QPoint& p);
-    QPoint mapFromTopLevel(const QPoint& p);
+    QPoint mapToTopLevel(const QPoint &p);
+    QPoint mapFromTopLevel(const QPoint &p);
+
+    int id() const
+    {
+        return _id;
+    }
+
 protected:
     void dragEnterEvent(QDragEnterEvent *ev) override;
     void dragMoveEvent(QDragMoveEvent *ev) override;
-    void dragLeaveEvent(QDragLeaveEvent * event) override;
+    void dragLeaveEvent(QDragLeaveEvent *event) override;
     void dropEvent(QDropEvent *ev) override;
     void showEvent(QShowEvent *) override;
 
@@ -133,7 +175,7 @@ Q_SIGNALS:
 
 private:
     /** recursively walks the object tree looking for Splitters and
-     * TerminalDisplays, hidding the ones that should be hidden.
+     * TerminalDisplays, hiding the ones that should be hidden.
      * If a terminal display is not hidden in a subtree, we cannot
      * hide the whole tree.
      *
@@ -141,12 +183,19 @@ private:
      */
     bool hideRecurse(TerminalDisplay *currentTerminalDisplay);
 
+    /** other classes should use clearmMaximized() */
+    void handleMinimizeMaximize(bool maximize, bool zoom);
+
     void updateSizes();
     bool m_terminalMaximized = false;
+    qreal fontSizeBeforeMaximization = 0;
     bool m_blockPropagatedDeletion = false;
+
+    int _id;
 
     static bool m_drawTopLevelHandler;
     static Qt::Orientation m_topLevelHandlerDrawnOrientation;
+    static int lastSplitterId;
 };
 }
-#endif //VIEWSPLITTER_H
+#endif // VIEWSPLITTER_H

@@ -20,9 +20,8 @@
 using Konsole::Session;
 using Konsole::SessionListModel;
 
-SessionListModel::SessionListModel(QObject *parent) :
-    QAbstractListModel(parent),
-    _sessions(QList<Session *>())
+SessionListModel::SessionListModel(QObject *parent)
+    : QAbstractListModel(parent)
 {
 }
 
@@ -32,8 +31,7 @@ void SessionListModel::setSessions(const QList<Session *> &sessions)
     _sessions = sessions;
 
     for (Session *session : sessions) {
-        connect(session, &Konsole::Session::finished, this,
-                &Konsole::SessionListModel::sessionFinished);
+        connect(session, &Konsole::Session::finished, this, &Konsole::SessionListModel::sessionFinished);
     }
 
     endResetModel();
@@ -85,7 +83,7 @@ QVariant SessionListModel::headerData(int section, Qt::Orientation orientation, 
 
     if (orientation == Qt::Vertical) {
         return QVariant();
-    } 
+    }
     switch (section) {
     case 0:
         return i18nc("@item:intable The session index", "Number");
@@ -111,9 +109,8 @@ QModelIndex SessionListModel::parent(const QModelIndex &) const
     return {};
 }
 
-void SessionListModel::sessionFinished()
+void SessionListModel::sessionFinished(Session *session)
 {
-    auto *session = qobject_cast<Session *>(sender());
     int row = _sessions.indexOf(session);
 
     if (row != -1) {
@@ -128,6 +125,8 @@ QModelIndex SessionListModel::index(int row, int column, const QModelIndex &pare
 {
     if (hasIndex(row, column, parent)) {
         return createIndex(row, column, _sessions[row]);
-    } 
+    }
     return {};
 }
+
+#include "moc_SessionListModel.cpp"

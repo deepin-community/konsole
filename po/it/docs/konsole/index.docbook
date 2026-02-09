@@ -102,7 +102,9 @@
 ><year
 >2018</year
 ><year
->2020</year>
+>2020</year
+><year
+>2021</year>
 <holder
 >&Kurt.Hindenburg;</holder>
 </copyright>
@@ -118,9 +120,9 @@
 >&FDLNotice;</legalnotice>
 
 <date
->25/4/2021</date>
+>23/4/2024</date>
 <releaseinfo
->Applications 21.08</releaseinfo>
+>KDE Gear 24.05</releaseinfo>
 
 <abstract
 ><para
@@ -200,6 +202,60 @@
 > per aprirla). </para>
 
 </sect1>
+
+<sect1 id="selection">
+<title
+>Modalità di selezione</title>
+<para
+>&konsole; ha una modalità di selezione da tastiera. In questa modalità è possibile scorrere all'indietro e selezionare il testo senza il mouse.</para>
+
+<para
+>Entrare e uscire da questa modalità utilizzando la scorciatoia da tastiera (<keycombo action="simul"
+>&Ctrl;&Shift;<keycap
+>D</keycap
+></keycombo
+> per impostazione predefinita). </para>
+
+<para
+><keycap
+>Esc</keycap
+> esce anche dalla modalità di selezione da tastiera. </para>
+
+<para
+>Spostamento del cursore: frecce, <keycap
+>PagSu</keycap
+>, <keycap
+>PagGiù</keycap
+>, <keycap
+>Home</keycap
+>, <keycap
+>Fine</keycap
+>. </para>
+
+<para
+>Spostare il cursore in stile <application
+>vi</application
+>: h,j,k,l, per spostare un carattere, <keycap
+>Ctrl</keycap
+>+b,f,u,d per pagina su/giù o mezza pagina sottosopra.</para>
+
+<para
+>Selezionare il testo usando <keycap
+>Ctrl</keycap
+> o <keycap
+>Maiusc</keycap
+> con le frecce, oppure usando <keycap
+>V</keycap
+> per iniziare la selezione, spostando il cursore e poi <keycap
+>V</keycap
+> di nuovo per terminare la selezione. <keycombo
+>&Shift;<keycap
+>V</keycap
+></keycombo
+> seleziona righe intere, invece di caratteri. </para>
+
+</sect1>
+
 
 <sect1 id="profiles">
 <title
@@ -292,17 +348,6 @@
 
 </orderedlist>
 </para>
-
-<para
->Tutti i profili con <guilabel
->Mostra nel menu</guilabel
-> segnato saranno elencati per nome menu <menuchoice
-><guimenu
->File</guimenu
-><guisubmenu
->Nuova scheda</guisubmenu
-></menuchoice
->. Non ci sarà nessun sottomenu se c'è da mostrare solo il profilo predefinito. </para>
 
 </sect1>
 
@@ -583,6 +628,213 @@
 
 </sect1>
 
+<sect1 id="semantic-shell-integration">
+<title
+>Integrazione semantica della shell</title>
+
+<para
+>Un programma di shell in esecuzione in Konsole può emettere sequenze di escape che dividono il testo visualizzato in tre tipi: prompt della hell, inserimento utente e risultato del comando. L'uso di queste informazioni semantiche consente vari miglioramenti in Konsole. <itemizedlist>
+<listitem
+><para
+><keycombo action="simul"
+>&Ctrl;&Shift;<keycap
+>PagSu</keycap
+></keycombo
+> e <keycombo action="simul"
+>&Ctrl;&Shift;<keycap
+>PagGiù</keycap
+></keycombo
+> scorrono verso l'alto/basso per il prompt dei comandi precedente/successivo.</para
+></listitem>
+<listitem
+><para
+>Suggerimenti visivi:</para>
+<itemizedlist>
+<listitem
+><para
+>Viene visualizzata una linea sopra ogni prompt, i colori dei prompt sono meno intensi e i colori di output sono più intensi. </para
+></listitem>
+<listitem
+><para
+>Viene visualizzata una barra rossa a sinistra delle righe di input e output dei comandi che hanno generato un errore </para
+></listitem>
+<listitem
+><para
+>Uno sfondo rosso per le righe di input e output dei comandi che hanno generato un errore </para
+></listitem>
+<listitem
+><para
+>Viene visualizzata una barra grigia a sinistra delle righe di input e output di ogni altro comando. </para
+></listitem>
+<listitem
+><para
+>Uno sfondo grigio per le righe di input e output di ogni altro comando. </para
+></listitem>
+</itemizedlist>
+<para
+>Ognuno di questi può essere configurato per non mostrare mai, mostrare sempre o solo quando sono mostrati i suggerimenti degli URL. La configurazione si trova nella scheda <guilabel
+>Integrazione semantica</guilabel
+> della pagina <guilabel
+>Generale</guilabel
+> della finestra di configurazione del profilo. </para
+></listitem>
+
+<listitem
+><para
+>Opzioni del menu di contesto <guimenuitem
+>Copia inserimento utente</guimenuitem
+> <guimenuitem
+>Copia risultato del comando</guimenuitem
+> <guimenuitem
+>Copia tranne prompt</guimenuitem
+> può essere utilizzato per filtrare la selezione quando viene copiata negli appunti. </para
+></listitem>
+<listitem
+><para
+>Quando la selezione è vuota, l'azione copia negli appunti copia la riga di inserimento attuale, se non è vuota o l'ultima uscita se non è presente alcun inserimento attuale. </para
+></listitem>
+<listitem
+><para
+>Premendo la freccia su/giù quando si modifica un lungo inserimento, posizionerà invece il cursore una linea su/giù inviando il numero appropriato di eventi del tasto sinistra/destra nella shell. Configurabile nelle impostazioni del profilo.</para
+></listitem>
+<listitem
+><para
+>Il clic sull'inserimento di testo posizionerà il cursore nella posizione del clic. Configurabile nelle impostazioni del profilo.</para
+></listitem>
+<listitem
+><para
+>La pressione del tasto &Ctrl; mentre fai un triplo clic con il mouse sul risultato di un comando, seleziona l'intero risultato di quel comando.</para
+></listitem>
+</itemizedlist>
+</para>
+
+<para
+>L'integrazione semantica della shell deve essere impostata nella shell. La pressione di <keycombo
+>&Ctrl;&Alt;<keycap
+>]</keycap
+></keycombo
+> incollerà i comandi necessari necessari in bash. Per altre shell, come fish, zsh, python, ecc., consultare la documentazione di programma pertinente. </para>
+
+</sect1>
+
+
+<sect1 id="complex-text-rendering">
+<title
+>Disposizione complessa del testo</title>
+
+<para
+>Nella scheda <guilabel
+>Disposizione complessa del testo</guilabel
+> della pagina <guilabel
+>Aspetto</guilabel
+> della finestra <guilabel
+>Modifica profilo</guilabel
+>, troverai le opzioni che controllano il rendering del testo. </para>
+
+<para>
+<itemizedlist>
+<listitem
+><para
+><guilabel
+>Modalità parola</guilabel
+> - in questa modalità (alcune) le stringhe sono visualizzate sullo schermo nel suo insieme, invece di un carattere alla volta. Ciò consente a Qt di eseguire il rendering del testo correttamente quando la forma di un carattere dipende dai caratteri precedenti o successivi. Ciò potrebbe comportare una posizione errata di alcuni caratteri. </para
+><para
+>Gli spazi interrompono sempre le stringhe, quindi sono sempre nelle posizioni corrette. Ciò garantisce che i caratteri non siano mai troppo lontani dalla loro posizione corretta. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>Usa gli stessi attributi per ogni parola intera</guilabel
+> - Quando è abilitato, le parole vengono visualizzate con gli stessi attributi (colore del testo, grassetto, corsivo, ecc.). Se un attributo cambia a metà parola, avrà effetto solo dopo la fine della parola. Quando questo è disabilitato, una nuova parola inizia quando gli attributi cambiano. Ciò comporta che i caratteri cambino forma e posizione quando si sposta il cursore o si seleziona il testo. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>Caratteri ASCII</guilabel
+> - Raggruppa i caratteri ASCII in parole come descritto sopra. L'effetto più evidente di questa opzione è che l'abilitazione mostra le legature di programmazione (per i caratteri che le supportano). Ad esempio. la stringa &lt;= può essere visualizzata come ⩽. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>Caratteri dell'alfabeto brahmi</guilabel
+> - Raggruppa i caratteri brahmi come descritto sopra. Senza questa opzione (a seconda del carattere) alcune parole potrebbero non essere collegate come dovrebbero. Con questa opzione abilitato i caratteri brahmi possono apparire fuori posizione. Per esempio. il terzo carattere nella seconda riga potrebbe non apparire direttamente sotto il terzo carattere nella prima riga. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>Carattere Emoji:</guilabel
+> - Ciò consente di specificare il carattere da utilizzare per i caratteri Emoji Unicode. Se non viene impostato, sarà utilizzato il carattere del profilo predefinito oppure il sistema potrebbe utilizzare alcuni caratteri di riserva se i glifi non sono presenti in questo carattere. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>Rendering del testo bidirezionale</guilabel
+> - Riordina da destra a sinistracaratteri in modo che i testi arabi ed ebraici siano visualizzati correttamente. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>Forza la direzione LTR della riga</guilabel
+> - Le righe sono sempre da sinistra a destra. Senza questo, la direzione di ogni riga è determinata dal primo carattere con una forte direzionalità. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>Caratteri di tabella sovrascrittura modalità BiDi</guilabel
+> - Considera i caratteri di tabella grafica come caratteri LTR forti. Ciò consente la visualizzazione corretta della tabella contenente i caratteri RTL, ma potrebbe causare un ordine errato se tali caratteri sono utilizzati nei testi RTL. </para
+></listitem>
+
+<listitem
+><para
+><guilabel 
+>Sostituisci wcwidth</guilabel 
+> - I caratteri problematici seguono lo standard Unicode, piuttosto che il wcwidth() di glibc. Attualmente solo il trattino leggero (Unicode 0x00AD) con larghezza wc pari a 1 e larghezza Unicode pari a 0 è interessato da questa opzione. Generalmente, questa opzione dovrebbe essere disabilitata quando si utilizzano principalmente quei caratteri sulla riga di comando e abilitata quando sono solo visualizzati. </para
+></listitem>
+
+</itemizedlist>
+</para>
+</sect1>
+
+<sect1 id="visualhints">
+<title
+>Suggerimenti visivi</title>
+<para
+>Oltre ai vari suggerimenti visivi descritti in <xref linkend="semantic-shell-integration"/>, &konsole; ha altri suggerimenti visivi: </para>
+
+<itemizedlist>
+<listitem
+><para
+>Una linea verticale alla colonna 80 (o un'altra). Questo è configurato nella scheda <guilabel
+>Varie</guilabel
+> della <guilabel
+>Aspetto</guilabel
+> nella finestra <guilabel
+>Modifica profilo</guilabel
+>. </para
+></listitem>
+
+<listitem
+><para
+>I numeri di riga possono essere visualizzati come sovrapposizione del testo del terminale. I numeri di riga sono visualizzati in rosso all'estremità destra di ciascuna riga. Le righe sono numerate consecutivamente a partire dalla prima riga (in alto) nello scorrimento. La visualizzazione dei numeri di riga può essere configurata nella pagina <guilabel
+>Avanzate</guilabel
+> nella finestra <guilabel
+>Modifica profilo</guilabel
+>. È possibile cambiare tra le tre modalità visualizzate anche tramite una scorciatoia da tastiera. La scorciatoia predefinita è <keycombo
+>&Ctrl;&Alt;<keycap
+>\</keycap
+></keycombo
+> </para
+></listitem>
+</itemizedlist>
+</sect1>
+
 </chapter>
 
 <chapter id="commandreference">
@@ -658,7 +910,7 @@
 >Apre una nuova scheda con il profilo predefinito.</action>
 <note
 ><para
->&konsole; fornisce un profilo predefinito. Ogni nuovo profilo aggiunto dall'utente sarà elencato nel sottomenu. Non ci sarà alcun sottomenu se c'è da mostrare solo il profilo predefinito. </para
+>Il primo profilo nel sottomenu sarà sempre «Predefinito» che è il profilo integrato. Tutti gli altri profili saranno elencati di seguito che in ordine alfabetico. Il profilo predefinito specificato dall'utente sarà in grassetto. </para
 ></note>
 </para
 ></listitem
@@ -760,13 +1012,13 @@
 > <guimenu
 >File</guimenu
 > <guimenuitem
->Chiudi scheda</guimenuitem
+>Chiudi sessione</guimenuitem
 ></menuchoice>
 </term>
 <listitem
 ><para
 ><action
->Chiude la scheda attuale.</action>
+>Chiude la sessione attuale</action>
 </para
 ></listitem>
 </varlistentry>
@@ -793,17 +1045,8 @@
 ></para>
 <note
 ><para
->&konsole; mostrerà una finestra di conferma se c'è più di una scheda aperta. Questa finestra può essere disabilitata facendo clic sulla casella <guibutton
+>&konsole; mostrerà una finestra di conferma se c'è più di una sessione aperta o se ci sono programmi in esecuzione in qualsiasi sessione. Queste finestre possono essere disabilitate facendo clic sulla casella <guibutton
 >Non chiedermelo più</guibutton
->. </para>
-<para
->Se si desidera ricevere nuovamente la finestra di conferma, eliminare la voce <screen
->[Notification Messages]
-CloseAllTabs=true</screen
-> in <filename
->$<envar
->XDG_CONFIG_HOME</envar
->/konsolerc</filename
 >. </para>
 </note>
 </listitem>
@@ -1262,56 +1505,6 @@ Various search improvements
 ><shortcut
 ><keycombo action="simul"
 >&Ctrl;&Shift;<keycap
->X</keycap
-></keycombo
-></shortcut
-> <guimenu
->Visualizza</guimenu
-><guisubmenu
->Dividi vista</guisubmenu
-><guimenuitem
->Chiudi attiva</guimenuitem
-></menuchoice>
-</term>
-<listitem
-><para
-><action
->Chiude la vista attuale.</action>
-</para
-></listitem>
-</varlistentry>
-
-<varlistentry>
-<term
-><menuchoice
-><shortcut
-><keycombo action="simul"
->&Ctrl;&Shift;<keycap
->O</keycap
-></keycombo
-></shortcut
-> <guimenu
->Visualizza</guimenu
-><guisubmenu
->Dividi vista</guisubmenu
-><guimenuitem
->Chiudi altre</guimenuitem
-></menuchoice>
-</term>
-<listitem
-><para
-><action
->Chiude tutte le viste diverse dall'attuale.</action>
-</para
-></listitem>
-</varlistentry>
-
-<varlistentry>
-<term
-><menuchoice
-><shortcut
-><keycombo action="simul"
->&Ctrl;&Shift;<keycap
 >]</keycap
 ></keycombo
 ></shortcut
@@ -1356,6 +1549,55 @@ Various search improvements
 ></listitem>
 </varlistentry>
 
+<varlistentry>
+<term
+><menuchoice
+><shortcut
+><keycombo action="simul"
+>&Ctrl;&Shift;<keycap
+>E</keycap
+></keycombo
+></shortcut
+> <guimenu
+>Visualizza</guimenu
+><guisubmenu
+>Dividi vista</guisubmenu
+><guimenuitem
+>Massimizza la vista attuale</guimenuitem
+></menuchoice>
+</term>
+<listitem
+><para
+><action
+>Commuta la vista attuale tra la dimensione attuale e la dimensione massima</action>
+</para
+></listitem>
+</varlistentry>
+
+<varlistentry>
+<term
+><menuchoice
+><shortcut
+><keycombo action="simul"
+>&Ctrl;&Shift;<keycap
+>\</keycap
+></keycombo
+></shortcut
+> <guimenu
+>Visualizza</guimenu
+><guisubmenu
+>Dividi vista</guisubmenu
+><guimenuitem
+>Dimensioni uguali per tutte le viste</guimenuitem
+></menuchoice>
+</term>
+<listitem
+><para
+><action
+>Imposta la stessa dimensione per tutte le viste</action>
+</para
+></listitem>
+</varlistentry>
 
 <varlistentry>
 <term
@@ -1405,7 +1647,7 @@ Various search improvements
 ></listitem>
 </varlistentry>
 
-<varlistentry>
+<varlistentry id="save-layout">
 <term
 ><menuchoice
 ><guimenu
@@ -1442,6 +1684,48 @@ Various search improvements
 ></menuchoice
 >.</action
 > Le disposizioni predefinite (2x2, 2x1 e 1x2) possono essere caricare tramite la barra degli strumenti. </para
+></listitem>
+</varlistentry>
+
+<varlistentry>
+<term
+><menuchoice
+><guimenu
+>Visualizza</guimenu
+><guimenuitem
+>Monitor istantanei</guimenuitem
+></menuchoice
+></term>
+<listitem
+><para
+><action
+>I seguenti controlli notificano solo una volta e vengono quindi disabilitati. </action>
+</para
+></listitem>
+</varlistentry>
+
+<varlistentry>
+<term
+><menuchoice
+><shortcut
+><keycombo action="simul"
+>&Ctrl;&Shift;<keycap
+>A</keycap
+></keycombo
+></shortcut
+> <guimenu
+>Visualizza</guimenu
+><guimenuitem
+>Controlla il prompt</guimenuitem
+></menuchoice
+></term>
+<listitem
+><para
+><action
+>Commuta il controllo della scheda attuale per un prompt della shell.</action>
+</para
+><para
+>Quando viene visualizzato un prompt della shell, &konsole; mostrerà una notifica. Questa opzione viene mostrata solo quando l'integrazione semantica è abilitata nella shell. </para
 ></listitem>
 </varlistentry>
 
@@ -1808,6 +2092,16 @@ Various search improvements
 </variablelist>
 </sect2>
 
+<sect2 id="plugins-menu">
+<title
+>Menu delle estensioni</title>
+
+<para
+>Tutti le estensioni installate saranno elencate o «Nessuna estensione disponibile» </para>
+
+</sect2>
+
+
 <sect2 id="settings-menu">
 <title
 >Il menu Impostazioni</title>
@@ -1860,6 +2154,23 @@ Various search improvements
 ><para
 ><action
 >Apre un editor per gestire i profili</action>
+</para>
+</listitem>
+</varlistentry>
+
+<varlistentry>
+<term
+><menuchoice
+><guimenu
+>Impostazioni</guimenu
+><guimenuitem
+>Schema di colori della finestra</guimenuitem
+></menuchoice
+></term>
+<listitem
+><para
+><action
+>Cambia la &GUI; di &konsole; con il tema specificato</action>
 </para>
 </listitem>
 </varlistentry>
@@ -2374,15 +2685,28 @@ Various search improvements
 <varlistentry>
 <term
 ><option
->--fallback-profile</option
+>--layout</option
+> <parameter
+>file</parameter
 ></term>
 <listitem
 ><para
->Utilizzare il profilo interno FALLBACK. Questa opzione è una scorciatoia per <option
->--profile</option
-> <parameter
->FALLBACK/</parameter
+><action
+>Avvia &konsole;</action
+> usando un <link linkend="save-layout"
+>file di disposizione &JSON; salvato</link
 >.</para
+></listitem>
+</varlistentry>
+
+<varlistentry>
+<term
+><option
+>--builtin-profile</option
+></term>
+<listitem
+><para
+>Usa il profilo integrato invece di quello predefinito.</para
 ></listitem>
 </varlistentry>
 
@@ -2674,7 +2998,7 @@ Various search improvements
 </variablelist>
 
 <para
->&konsole; accetta inoltre opzioni generiche &Qt; e &kf5-full;, vedere le pagine di manuale qt5options e kf5options.</para>
+>&konsole; accetta inoltre opzioni generiche &Qt; e&kf6-full;, vedere le pagine di manuale qt6options e kf6options.</para>
 
 </chapter>
 

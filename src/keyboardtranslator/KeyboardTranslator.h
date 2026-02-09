@@ -11,17 +11,18 @@
 
 // Qt
 #include <QList>
+#include <QLoggingCategory>
 #include <QMetaType>
 #include <QMultiHash>
 #include <QString>
 
-// Konsole
-#include "../konsoleprivate_export.h"
-
 class QIODevice;
 class QTextStream;
 
-namespace Konsole {
+Q_DECLARE_LOGGING_CATEGORY(KonsoleKeyTrDebug)
+
+namespace Konsole
+{
 /**
  * A converter which maps between key sequences pressed by the user and the
  * character strings which should be sent to the terminal and commands
@@ -35,7 +36,7 @@ namespace Konsole {
  * (Shift,Ctrl,Alt,Meta etc.) and state flags which indicate the state
  * which the terminal must be in for the key sequence to apply.
  */
-class KONSOLEPRIVATE_EXPORT KeyboardTranslator
+class KeyboardTranslator
 {
 public:
     /**
@@ -70,7 +71,7 @@ public:
         /** Indicates that any of the modifier keys is active. */
         AnyModifierState = 16,
         /** Indicates that the numpad is in application mode. */
-        ApplicationKeypadState = 32
+        ApplicationKeypadState = 32,
     };
     Q_DECLARE_FLAGS(States, State)
 
@@ -94,8 +95,12 @@ public:
         ScrollUpToTopCommand = 32,
         /** Scroll the terminal display down to the end of history */
         ScrollDownToBottomCommand = 64,
+        /** Scroll the terminal display up to the next prompt */
+        ScrollPromptUpCommand = 128,
+        /** Scroll the terminal display down to the next prompt */
+        ScrollPromptDownCommand = 256,
         /** Echos the operating system specific erase character. */
-        EraseCommand = 256
+        EraseCommand = 512,
     };
     Q_DECLARE_FLAGS(Commands, Command)
 
@@ -135,8 +140,7 @@ public:
          *
          * @param keyboardModifiers The keyboard modifiers being pressed.
          */
-        QByteArray text(bool expandWildCards = false,
-                        Qt::KeyboardModifiers keyboardModifiers = Qt::NoModifier) const;
+        QByteArray text(bool expandWildCards = false, Qt::KeyboardModifiers keyboardModifiers = Qt::NoModifier) const;
 
         /** Sets the character sequence associated with this entry */
         void setText(const QByteArray &aText);
@@ -150,8 +154,7 @@ public:
          * @param expandWildCards See text()
          * @param keyboardModifiers The keyboard modifiers being pressed.
          */
-        QByteArray escapedText(bool expandWildCards = false,
-                               Qt::KeyboardModifiers keyboardModifiers = Qt::NoModifier) const;
+        QByteArray escapedText(bool expandWildCards = false, Qt::KeyboardModifiers keyboardModifiers = Qt::NoModifier) const;
 
         /** Returns the character code ( from the Qt::Key enum ) associated with this entry */
         int keyCode() const;
@@ -207,8 +210,7 @@ public:
          * @param expandWildCards See text()
          * @param keyboardModifiers The keyboard modifiers being pressed.
          */
-        QString resultToString(bool expandWildCards = false,
-                               Qt::KeyboardModifiers keyboardModifiers = Qt::NoModifier) const;
+        QString resultToString(bool expandWildCards = false, Qt::KeyboardModifiers keyboardModifiers = Qt::NoModifier) const;
 
         /**
          * Returns true if this entry matches the given key sequence, specified
@@ -346,8 +348,7 @@ inline int oneOrZero(int value)
     return value ? 1 : 0;
 }
 
-inline QByteArray KeyboardTranslator::Entry::text(bool expandWildCards,
-                                                  Qt::KeyboardModifiers keyboardModifiers) const
+inline QByteArray KeyboardTranslator::Entry::text(bool expandWildCards, Qt::KeyboardModifiers keyboardModifiers) const
 {
     QByteArray expandedText = _text;
 

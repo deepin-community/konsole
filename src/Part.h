@@ -15,37 +15,29 @@
 #include <QVariantList>
 
 // Konsole
-#include "session/Session.h"
 #include "config-konsole.h"
+#include "session/Session.h"
 
-class QStringList;
 class QKeyEvent;
 
-namespace Konsole {
+namespace Konsole
+{
 class Session;
 class SessionController;
 class ViewManager;
 class ViewProperties;
 
 /**
- * A re-usable terminal emulator component using the KParts framework which can
+ * A reusable terminal emulator component using the KParts framework which can
  * be used to embed terminal emulators into other applications.
  */
-#ifdef USE_TERMINALINTERFACEV2
-class Part : public KParts::ReadOnlyPart, public TerminalInterfaceV2
-{
-    Q_OBJECT
-    Q_INTERFACES(TerminalInterface TerminalInterfaceV2)
-#else
-class TerminalInterfaceV2;
 class Part : public KParts::ReadOnlyPart, public TerminalInterface
 {
     Q_OBJECT
     Q_INTERFACES(TerminalInterface)
-#endif
 public:
     /** Constructs a new Konsole part with the specified parent. */
-    explicit Part(QWidget *parentWidget, QObject *parent, const QVariantList &);
+    explicit Part(QObject *parent, const QVariantList &);
     ~Part() override;
 
     /** Reimplemented from TerminalInterface. */
@@ -67,7 +59,6 @@ public:
     /** Reimplemented from TerminalInterface. */
     QString currentWorkingDirectory() const override;
 
-#ifdef USE_TERMINALINTERFACEV2
     /** Reimplemented from TerminalInterfaceV2 */
     QStringList availableProfiles() const override;
 
@@ -79,7 +70,6 @@ public:
 
     /** Reimplemented from TerminalInterfaceV2 */
     QVariant profileProperty(const QString &profileProperty) const override;
-#endif
 
 public Q_SLOTS:
     /**
@@ -90,10 +80,9 @@ public Q_SLOTS:
      *
      * This is highly experimental. Do not use it at the moment
      */
-    void createSession(const QString &profileName = QString(),
-                       const QString &directory = QString());
+    void createSession(const QString &profileName = QString(), const QString &directory = QString());
 
-    void showManageProfilesDialog(QWidget* parent);
+    void showManageProfilesDialog(QWidget *parent);
 
     /**
      * Shows the dialog used to edit the profile used by the active session.  The
@@ -137,11 +126,11 @@ public Q_SLOTS:
     void setMonitorSilenceEnabled(bool enabled);
 
     /**
-    * Toggles monitoring for activity in the active session. If activity is detected,
-    * the activityDetected() signal is emitted.
-    *
-    * @param enabled Whether to enable or disable monitoring for activity.
-    * */
+     * Toggles monitoring for activity in the active session. If activity is detected,
+     * the activityDetected() signal is emitted.
+     *
+     * @param enabled Whether to enable or disable monitoring for activity.
+     * */
     void setMonitorActivityEnabled(bool enabled);
 
     /**
@@ -200,6 +189,7 @@ private Q_SLOTS:
     void newTab();
     void overrideTerminalShortcut(QKeyEvent *, bool &override);
     void notificationChanged(Session::Notification notification, bool enabled);
+
 private:
     Session *activeSession() const;
 

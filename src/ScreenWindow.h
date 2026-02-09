@@ -15,9 +15,10 @@
 // Konsole
 #include "../characters/Character.h"
 #include "Screen.h"
+#include "konsoleprivate_export.h"
 
-namespace Konsole {
-
+namespace Konsole
+{
 /**
  * Provides a window onto a section of a terminal screen.  A terminal widget can then render
  * the contents of the window and use the window to change the terminal screen's selection
@@ -35,7 +36,7 @@ namespace Konsole {
  * be called.  This in turn will update the window's position and emit the outputChanged() signal
  * if necessary.
  */
-class ScreenWindow : public QObject
+class KONSOLEPRIVATE_EXPORT ScreenWindow : public QObject
 {
     Q_OBJECT
 
@@ -114,7 +115,7 @@ public:
      * Sets the end of the selection to the given @p line and @p column within
      * the window.
      */
-    void setSelectionEnd(int column, int line);
+    void setSelectionEnd(int column, int line, bool trimTrailingWhitespace);
 
     /**
      * Sets the selection as the range specified by line @p start and line @p
@@ -182,7 +183,11 @@ public:
          * Scroll the window down by a given number of pages, where
          * one page is windowLines() lines
          */
-        ScrollPages
+        ScrollPages,
+        /** Scroll by prompt (when using semantic shell integration)
+         * scrolls up/down until the given number of new prompts appear.
+         */
+        ScrollPrompts,
     };
 
     /**
@@ -263,10 +268,10 @@ private:
     bool _bufferNeedsUpdate;
 
     int _windowLines;
-    int _currentLine;  // see scrollTo() , currentLine()
+    int _currentLine; // see scrollTo() , currentLine()
     int _currentResultLine;
     bool _trackOutput; // see setTrackOutput() , trackOutput()
-    int _scrollCount;  // count of lines which the window has been scrolled by since
+    int _scrollCount; // count of lines which the window has been scrolled by since
     // the last call to resetScrollCount()
 };
 }

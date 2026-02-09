@@ -8,26 +8,16 @@
 #include "PartManualTest.h"
 
 // Qt
-#include <QKeyEvent>
-#include <qtestkeyboard.h>
-#include <QMenu>
 #include <QAction>
+#include <QKeyEvent>
+#include <QMenu>
 #include <QMenuBar>
-// System
-#include <termios.h>
-#include <sys/types.h>
+#include <qtestkeyboard.h>
 
 // KDE
-#include <KPluginLoader>
-#include <KPluginFactory>
-#include <KService>
 #include <KMainWindow>
-#include <qtest.h>
-
-// Konsole
-#include "../Pty.h"
-#include "../session/Session.h"
-#include "keyboardtranslator/KeyboardTranslator.h"
+#include <KPluginFactory>
+#include <QTest>
 
 using namespace Konsole;
 
@@ -45,16 +35,16 @@ void PartManualTest::testShortcutOverride()
     // Create a main window with a menu and a test
     // action with a shortcut set to Ctrl+S, which is also used by the terminal
     auto mainWindow = new KMainWindow();
-    QMenu* fileMenu = mainWindow->menuBar()->addMenu(QStringLiteral("File"));
-    QAction* testAction = fileMenu->addAction(QStringLiteral("Test"));
-    testAction->setShortcut(QKeySequence(Konsole::ACCEL | Qt::Key_S));
+    QMenu *fileMenu = mainWindow->menuBar()->addMenu(QStringLiteral("File"));
+    QAction *testAction = fileMenu->addAction(QStringLiteral("Test"));
+    testAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_S));
     connect(testAction, &QAction::triggered, this, &Konsole::PartManualTest::shortcutTriggered);
 
     // Create terminal part and embed in into the main window
-    KParts::Part* terminalPart = createPart();
+    KParts::Part *terminalPart = createPart();
     QVERIFY(terminalPart);
     mainWindow->setCentralWidget(terminalPart->widget());
-    TerminalInterface* terminal = qobject_cast<TerminalInterface*>(terminalPart);
+    TerminalInterface *terminal = qobject_cast<TerminalInterface *>(terminalPart);
     QVERIFY(terminal);
     terminal->sendInput(QStringLiteral("Press Ctrl+S twice.\n"));
     mainWindow->show();
@@ -63,10 +53,9 @@ void PartManualTest::testShortcutOverride()
     _shortcutTriggered = false;
     _override = false;
     _overrideCalled = false;
-    QVERIFY(connect(terminalPart, SIGNAL(overrideShortcut(QKeyEvent*,bool&)),
-                    this, SLOT(overrideShortcut(QKeyEvent*,bool&))));
+    QVERIFY(connect(terminalPart, SIGNAL(overrideShortcut(QKeyEvent *, bool &)), this, SLOT(overrideShortcut(QKeyEvent *, bool &))));
 
-    //QTest::keyClick(terminalPart->widget(),Qt::Key_S,Qt::ControlModifier);
+    // QTest::keyClick(terminalPart->widget(),Qt::Key_S,Qt::ControlModifier);
     _shortcutEventLoop = new QEventLoop();
     _shortcutEventLoop->exec();
 
@@ -79,7 +68,7 @@ void PartManualTest::testShortcutOverride()
     _overrideCalled = false;
     _shortcutTriggered = false;
 
-    //QTest::keyClick(terminalPart->widget(),Qt::Key_S,Qt::ControlModifier);
+    // QTest::keyClick(terminalPart->widget(),Qt::Key_S,Qt::ControlModifier);
     _shortcutEventLoop->exec();
 
     QVERIFY(_overrideCalled);
@@ -90,7 +79,7 @@ void PartManualTest::testShortcutOverride()
     delete terminalPart;
     delete mainWindow;
 }
-void PartManualTest::overrideShortcut(QKeyEvent* event, bool& override)
+void PartManualTest::overrideShortcut(QKeyEvent *event, bool &override)
 {
     QVERIFY(override);
     if (event->modifiers() == Qt::ControlModifier && event->key() == Qt::Key_S) {
@@ -104,17 +93,14 @@ void PartManualTest::shortcutTriggered()
     _shortcutTriggered = true;
 }
 
-KParts::Part* PartManualTest::createPart()
+KParts::Part *PartManualTest::createPart()
 {
-    KService::Ptr service = KService::serviceByDesktopName(QStringLiteral("konsolepart"));
-    Q_ASSERT(service);
-    KPluginFactory* factory = KPluginLoader(service->library()).factory();
-    Q_ASSERT(factory);
+    const KPluginFactory::Result<KParts::Part> result = KPluginFactory::instantiatePlugin<KParts::Part>(KPluginMetaData(QStringLiteral("konsolepart")), this);
+    Q_ASSERT(result);
 
-    auto* terminalPart = factory->create<KParts::Part>(this);
-
-    return terminalPart;
+    return result.plugin;
 }
 
 QTEST_MAIN(PartManualTest)
 
+#include "moc_PartManualTest.cpp"

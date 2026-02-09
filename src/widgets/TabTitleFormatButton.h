@@ -8,13 +8,17 @@
 #define TABTITLEFORMATBUTTON_H
 
 // Qt
-#include <QPushButton>
 #include <QAction>
+#include <QPushButton>
+
+// KDE
+#include <KLazyLocalizedString>
 
 // Konsole
 #include "session/Session.h"
 
-namespace Konsole {
+namespace Konsole
+{
 class TabTitleFormatButton : public QPushButton
 {
     Q_OBJECT
@@ -37,7 +41,7 @@ private:
 
     struct Element {
         QString element;
-        const char *description;
+        KLazyLocalizedString description;
     };
     static const Element _localElements[];
     static const int _localElementCount;

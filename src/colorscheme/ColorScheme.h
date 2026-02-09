@@ -13,15 +13,20 @@
 #include <QMetaType>
 #include <QSharedData>
 
+// C++
+#include <memory>
+
 // Konsole
 #include "ColorSchemeWallpaper.h"
+
+#include <KLazyLocalizedString>
 
 class KConfig;
 class QPixmap;
 class QPainter;
 
-namespace Konsole {
-
+namespace Konsole
+{
 class RandomizationRange;
 /**
  * Represents a color scheme for a terminal display.
@@ -38,7 +43,7 @@ public:
      */
     ColorScheme();
     ColorScheme(const ColorScheme &other);
-    ColorScheme& operator=(const ColorScheme &other) = delete;
+    ColorScheme &operator=(const ColorScheme &other) = delete;
     ~ColorScheme();
 
     /** Sets the descriptive name of the color scheme. */
@@ -65,17 +70,15 @@ public:
      *
      * @param table Array into which the color entries for this color scheme
      * are copied.
-     * @param randomSeed Color schemes may allow certain colors in their
-     * palette to be randomized.  The seed is used to pick the random color.
      */
-    void getColorTable(QColor *table, uint randomSeed = 0) const;
+    void getColorTable(QColor *table, uint sessionId = 0) const;
 
     /**
      * Retrieves a single color entry from the table.
      *
      * See getColorTable()
      */
-    QColor colorEntry(int index, uint randomSeed = 0) const;
+    QColor colorEntry(int index, uint sessionId = 0) const;
 
     /**
      * Convenience method.  Returns the
@@ -125,7 +128,13 @@ public:
      */
     bool blur() const;
 
-    void setWallpaper(const QString &path);
+    void setWallpaper(const QString &path,
+                      const ColorSchemeWallpaper::FillStyle style,
+                      const QPointF &anchor,
+                      const qreal &opacity,
+                      const ColorSchemeWallpaper::FlipType flipType);
+
+    void setWallpaper(const QString &path, const QString &style, const QPointF &anchor, const qreal &opacity, const QString &flipType);
 
     ColorSchemeWallpaper::Ptr wallpaper() const;
 
@@ -181,11 +190,11 @@ private:
 
     ColorSchemeWallpaper::Ptr _wallpaper;
 
-    static const char * const colorNames[TABLE_COLORS];
-    static const char * const translatedColorNames[TABLE_COLORS];
+    static const char *const colorNames[TABLE_COLORS];
+    static const KLazyLocalizedString translatedColorNames[TABLE_COLORS];
 };
 }
 
-Q_DECLARE_METATYPE(const Konsole::ColorScheme *)
+Q_DECLARE_METATYPE(std::shared_ptr<const Konsole::ColorScheme>)
 
-#endif //COLORSCHEME_H
+#endif // COLORSCHEME_H

@@ -14,12 +14,12 @@
 #include <QStringList>
 
 // Konsole
-#include "../konsoleprivate_export.h"
 #include "KeyboardTranslator.h"
 
 class QIODevice;
 
-namespace Konsole {
+namespace Konsole
+{
 /**
  * Manages the keyboard translations available for use by terminal sessions,
  * see KeyboardTranslator.
@@ -114,7 +114,6 @@ private:
 
     bool _haveLoadedAll;
 
-    const KeyboardTranslator *_fallbackTranslator;
     QHash<QString, KeyboardTranslator *> _translators;
 };
 }

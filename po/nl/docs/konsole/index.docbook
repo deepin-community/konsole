@@ -74,7 +74,9 @@
 ><year
 >2018</year
 ><year
->2020</year>
+>2020</year
+><year
+>2021</year>
 <holder
 >&Kurt.Hindenburg;</holder>
 </copyright>
@@ -90,9 +92,9 @@
 >&FDLNotice;</legalnotice>
 
 <date
->2021-04-25</date>
+>2024-04-23</date>
 <releaseinfo
->Applications 21.08</releaseinfo>
+>KDE Gear 24.05</releaseinfo>
 
 <abstract
 ><para
@@ -172,6 +174,60 @@
 > om dit venster te bewerken). </para>
 
 </sect1>
+
+<sect1 id="selection">
+<title
+>Selectiemodus</title>
+<para
+>&konsole; heeft een modus selectie met toetsenbord. In deze modus is het mogelijk om rond het terugschuiven te bewegen en tekst te selecteren zonder de muis.</para>
+
+<para
+>Ga deze modus in of uit met de standaard sneltoets (<keycombo action="simul"
+>&Ctrl;&Shift;<keycap
+>D</keycap
+></keycombo
+>). </para>
+
+<para
+><keycap
+>Esc</keycap
+> verlaat ook de modus selectie van toetsenbord. </para>
+
+<para
+>Verplaatsen van de cursor: pijlen, <keycap
+>PageUp</keycap
+>, <keycap
+>PageDown</keycap
+>, <keycap
+>Home</keycap
+>, <keycap
+>End</keycap
+>. </para>
+
+<para
+>Verplaatsen van de cursor op de <application
+>vi</application
+> manier: h,j,k,l, om één tekenpositie te bewegen, <keycap
+>Ctrl</keycap
+>+b,f,u,d voor pagina omhoog/omlaag of halve pagina omhoog/omlaag.</para>
+
+<para
+>Selecteer tekst door <keycap
+>Ctrl</keycap
+> of <keycap
+>Shift</keycap
+> te gebruiken met pijlen of door <keycap
+>V</keycap
+> te gebruiken om een selectie te beginnen, de cursor verplaatsen en dan <keycap
+>V</keycap
+> opnieuw om de selectie te beëindigen. <keycombo
+>&Shift;<keycap
+>V</keycap
+></keycombo
+> selecteert gehele regels, in plaats van tekens. </para>
+
+</sect1>
+
 
 <sect1 id="profiles">
 <title
@@ -264,17 +320,6 @@
 
 </orderedlist>
 </para>
-
-<para
->Elk profiel die een vinkje <guilabel
->In menu tonen</guilabel
-> heeft zal bij naam in de lijst in het menu <menuchoice
-><guimenu
->Bestand</guimenu
-><guisubmenu
->Nieuw tabblad</guisubmenu
-></menuchoice
->. Er zal geen submenu zijn als alleen het standaard profiel aanwezig is. </para>
 
 </sect1>
 
@@ -437,7 +482,7 @@
 
 <sect1 id="drag-and-drop">
 <title
->Slepen en neerzetten</title>
+>Slepen en loslaten</title>
 <para
 >Als u een bestand, map of &URL; op een venster van &konsole;, laat vallen verschijnt er een contextmenu met deze acties: </para>
 <screenshot>
@@ -449,7 +494,7 @@
 </imageobject>
 <textobject>
 <phrase
->Contextmenu bij slepen en neerzetten</phrase>
+>Contextmenu bij slepen en loslaten</phrase>
 </textobject>
 </mediaobject>
 </screenshot>
@@ -555,6 +600,213 @@
 
 </sect1>
 
+<sect1 id="semantic-shell-integration">
+<title
+>Semantische shell-integratie</title>
+
+<para
+>Een shell-programma uitgevoerd in Konsole kan escape-sequences sturen die de getoonde tekst in drie typen opdeelt: shell-prompt, gebruikersinvoer en uitvoer van commando. Deze semantische informatie gebruiken maakt verschillende verbeteringen in Konsole mogelijk. <itemizedlist>
+<listitem
+><para
+><keycombo action="simul"
+>&Ctrl;&Shift;<keycap
+>PgUp</keycap
+></keycombo
+> en <keycombo action="simul"
+>&Ctrl;&Shift;<keycap
+>PgDown</keycap
+></keycombo
+> schuiven omhoog/omlaag naar vorige/volgende commando-prompt.</para
+></listitem>
+<listitem
+><para
+>Visuele tips:</para>
+<itemizedlist>
+<listitem
+><para
+>Een regel wordt boven elke prompt getoond, kleuren van prompt zijn minder intens en uitvoerkleuren zijn intenser. </para
+></listitem>
+<listitem
+><para
+>Links wordt een rode balk getoond links van de invoer- en uitvoerregels van commando's die resulteren in een fout </para
+></listitem>
+<listitem
+><para
+>Een rode achtergrond voor invoer- en uitvoerregels van commando's die resulteren in een fout </para
+></listitem>
+<listitem
+><para
+>Links wordt een grijze balk getoond links van de invoer- en uitvoerregels van elk ander commando. </para
+></listitem>
+<listitem
+><para
+>Een grijze achtergrond voor invoer- en uitvoerregels van elk ander commando. </para
+></listitem>
+</itemizedlist>
+<para
+>Elk hiervan kan geconfigureerd worden om nooit, altijd of alleen getoond te worden wanneer URL tips getoond worden. De configuratie is in het tabblad <guilabel
+>Semantische integratie</guilabel
+> van de pagina <guilabel
+>Algemeen</guilabel
+> van het configuratievenster voor profiel. </para
+></listitem>
+
+<listitem
+><para
+>Opties in contextmenu <guimenuitem
+>Gebruikersinvoer kopiëren</guimenuitem
+>, <guimenuitem
+>Commando-uitvoer</guimenuitem
+> en <guimenuitem
+>Kopiëren behalve prompt</guimenuitem
+> kan gebruikt worden om de selectie te filteren wanneer het gekopieerd wordt naar het klembord. </para
+></listitem>
+<listitem
+><para
+>Wanneer de selectie leeg is zal de actie kopieer naar clipboard de huidige invoerregel kopiëren als deze not leeg is of de laatste uitvoer als er geen huidige invoer is. </para
+></listitem>
+<listitem
+><para
+>De pijl omhoog/omlaag indrukken bij bewerken van een lange invoer, zal in plaats daarvan de cursor één regel omhoog/omlaag plaatsen door het verzenden van het juiste aantal links/rechts toetsgebeurtenissen naar de shell te sturen. Te configureren in de profielinstellingen.</para
+></listitem>
+<listitem
+><para
+>De muis op tekstinvoer klikken zal de cursor plaatsen in de geklikte locatie. Te configureren in de profielinstellingen.</para
+></listitem>
+<listitem
+><para
+>Indrukken van de toets &Ctrl; tijdens drie muisklikken op de uitvoer van een commando, selecteert de gehele uitvoer van dat commando.</para
+></listitem>
+</itemizedlist>
+</para>
+
+<para
+>Semantische shell-integratie moet ingesteld worden in de shell. Op <keycombo
+>&Ctrl;&Alt;<keycap
+>]</keycap
+></keycombo
+> drukken zal de in bash benodigde commando's plakken. Voor andere shells, zoals fish, zsh, python, etc. raadpleeg de relevante documentatie van de programma's. </para>
+
+</sect1>
+
+
+<sect1 id="complex-text-rendering">
+<title
+>Complexe tekstindeling</title>
+
+<para
+>In het tabblad <guilabel
+>Complexe indeling van tekst</guilabel
+> van de pagina <guilabel
+>Uiterlijk</guilabel
+> in de dialoog <guilabel
+>Profiel bewerken</guilabel
+> vindt u opties die het renderen van tekst besturen. </para>
+
+<para>
+<itemizedlist>
+<listitem
+><para
+><guilabel
+>Woord-modus</guilabel
+> - in deze modus worden (sommige) tekenreeksen op het scherm als geheel getoond, in plaats van één teken tegelijk. Dit biedt Qt om tekst juist te renderen wanneer de vorm van een teken afhangt van de tekens ervoor en erachter. Dit kan resulteren in onjuiste positionering van sommige tekens. </para
+><para
+>Spaties breken tekenreeksen altijd, dus zijn zij altijd op de juiste posities. Dit verzekert dat tekens nooit te ver van hun juiste positie zijn. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>Dezelfde attributen voor elk geheel woord gebruiken</guilabel
+> - Wanneer dit is ingeschakeld worden woorden gerenderd met dezelfde attributen (tekstkleur, vet, cursief, etc.). Als een attribuut midden in een woord wijzigt, zal het alleen effect hebben na het eind van het woord. Wanneer dit is uitgeschakeld, zal een nieuw woord starten wanneer attributen wijzigen. Dit resulteert in tekens die vorm en positie wijzigen bij verplaatsen van de cursor of tekst selecteren. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>ASCII-tekens</guilabel
+> - ASCII-tekens in woorden groeperen zoals bovenstaand beschreven. Het opmerkelijkste effect van deze optie is dat dit inschakelen programmeringsligaturen toont (voor lettertypen die dat ondersteunen). Bijv. de tekenreeks &lt;= kan getoond worden als ⩽. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>Brahmic schrift-tekens</guilabel
+> - Brahmic tekens zoals bovenstaand beschreven. Zonder deze optie (afhankelijk van het lettertype) kunnen sommige woorden niet verbonden worden zoals dat zou moeten. Met dit ingeschakeld kunnen Brahmic tekens niet op de  juiste positie verschijnen. Bijv. het derde teken in de tweede regel zou niet direct onder het derde teken in de eerste regel kunnen verschijnen. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>Emoji lettertype:</guilabel
+> - dit biedt het specificeren van het lettertype voor gebruik van Unicode Emoji tekens. Indien niet ingesteld, zal het lettertype van het standaard profiel gebruikt worden of een terugval lettertype ka gebruikt worden door het systeem als de glyphs ontbreken in dit lettertype. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>Bi-directionele tekst renderen</guilabel
+> - Wijzig volgorde van tekens rechts naar links zodat tekst in Arabisch en Hebreeuws juist verschijnt. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>Dwing LTR regelrichting af</guilabel
+> - Regels worden altijd Links naar rechts. Zonder dit wordt elke richting van de  regel bepaald door het eerste teken met sterke richtingsbepaling. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>Modus Tabeltekens BiDi mode hebben voorrang</guilabel
+> - Grafische tabeltekens als sterke LTR tekens beschouwen. Dit biedt een tabel met RTL-tekens on juist getoond te worden, maar kunnen een onjuiste volgorde geven als die tekens in RTL teksten gebruikt worden. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>Negeer wcwidth</guilabel
+> - problematische tekens volgen de Unicode standaard, in plaats van wcwidth() van glibc. Op dit moment wordt alleen het zachte streepje (Unicode 0x00AD) die wcwidth heeft van 1 en Unicode breedte van 0 beïnvloed door deze optie. In het algemeen zou deze optie uitgeschakeld moeten zijn wanneer die tekens hoofdzakelijk op de opdrachtregel worden gebruikt en ingeschakeld wanneer ze alleen getoond worden. </para
+></listitem>
+
+</itemizedlist>
+</para>
+</sect1>
+
+<sect1 id="visualhints">
+<title
+>Visuele tips</title>
+<para
+>Naast de verschillende visuele tips beschreven in <xref linkend="semantic-shell-integration"/>, heeft &konsole; andere visuele tips: </para>
+
+<itemizedlist>
+<listitem
+><para
+>Een verticale lijn op kolom 80 (of elders). Deze is te configureren in het tabblad <guilabel
+>Diversen</guilabel
+> van de pagina <guilabel
+>Uiterlijk</guilabel
+> in de dialoog <guilabel
+>Profiel bewerken</guilabel
+>. </para
+></listitem>
+
+<listitem
+><para
+>Regelnummers kunnen getoond worden als een overlay van de terminaltekst. Regelnummers verschijnen in rood aan het rechter einde van elke regel. De regels zijn opvolgend genummerd vanaf de eerste (bovenste) regel in de schuifbalk. Tonen van de regelnummers kan geconfigureerd worden in de pagina <guilabel
+>Geavanceerd</guilabel
+> in de dialoog <guilabel
+>Profiel bewerken</guilabel
+>. Schakelen tussen de drie getoonde modi kan ook gedaan worden met een sneltoets. De standaard sneltoets is <keycombo
+>&Ctrl;&Alt;<keycap
+>\</keycap
+></keycombo
+> </para
+></listitem>
+</itemizedlist>
+</sect1>
+
 </chapter>
 
 <chapter id="commandreference">
@@ -626,7 +878,7 @@
 >Opent een nieuw tabblad met het standaard profiel</action>
 <note
 ><para
->&konsole; wordt geleverd met een standaard profiel. Elk door de gebruiker toegevoegd profiel zal worden getoond in het submenu. Er zal geen submenu zijn als alleen het standaard profiel getoond wordt. </para
+>Het eerste profiel in het submenu zal altijd "Standaard" zijn, wat het ingebouwde profiel is. Alle andere profielen zullen er onder staan in alfabetisch volgorde. Het door de gebruiker gespecificeerde standaard profiel zal in een vet lettertype staan. </para
 ></note>
 </para
 ></listitem
@@ -728,13 +980,13 @@
 > <guimenu
 >Bestand</guimenu
 > <guimenuitem
->Tabblad sluiten</guimenuitem
+>Sessie sluiten</guimenuitem
 ></menuchoice>
 </term>
 <listitem
 ><para
 ><action
->Sluit het huidige tabblad</action>
+>De huidige sessie wordt gesloten</action>
 </para
 ></listitem>
 </varlistentry>
@@ -761,18 +1013,9 @@
 ></para>
 <note
 ><para
->&konsole; zal een bevestigingsdialoog tonen indien er meer dan een tabblad open is. Deze dialoog kan getoond worden door op het <guibutton
+>&konsole; zal een bevestigingsdialoog tonen indien er meer dan een sessie open is of als er bepaalde programma's in een sessie actief zijn. Deze dialogen kunnen uitgeschakeld worden door op het keuzevakje <guibutton
 >Niet opnieuw vragen</guibutton
-> keuzevakje te klikken. </para>
-<para
->Als u de bevestigingsdialoog terug wilt hebben, verwijder dan het item <screen
->[Notification Messages]
-CloseAllTabs=true</screen
-> in <filename
->$<envar
->XDG_CONFIG_HOME</envar
->/konsolerc</filename
->. </para>
+> te klikken. </para>
 </note>
 </listitem>
 </varlistentry>
@@ -1230,56 +1473,6 @@ Various search improvements
 ><shortcut
 ><keycombo action="simul"
 >&Ctrl;&Shift;<keycap
->X</keycap
-></keycombo
-></shortcut
-> <guimenu
->Beeld</guimenu
-><guisubmenu
->Beeld splitsen</guisubmenu
-><guimenuitem
->Actief deelvenster sluiten</guimenuitem
-></menuchoice>
-</term>
-<listitem
-><para
-><action
->Het actieve deelvenster wordt gesloten</action>
-</para
-></listitem>
-</varlistentry>
-
-<varlistentry>
-<term
-><menuchoice
-><shortcut
-><keycombo action="simul"
->&Ctrl;&Shift;<keycap
->O</keycap
-></keycombo
-></shortcut
-> <guimenu
->Beeld</guimenu
-><guisubmenu
->Beeld splitsen</guisubmenu
-><guimenuitem
->Overigen sluiten</guimenuitem
-></menuchoice>
-</term>
-<listitem
-><para
-><action
->Sluit alle niet-huidige weergaven.</action>
-</para
-></listitem>
-</varlistentry>
-
-<varlistentry>
-<term
-><menuchoice
-><shortcut
-><keycombo action="simul"
->&Ctrl;&Shift;<keycap
 >]</keycap
 ></keycombo
 ></shortcut
@@ -1324,6 +1517,55 @@ Various search improvements
 ></listitem>
 </varlistentry>
 
+<varlistentry>
+<term
+><menuchoice
+><shortcut
+><keycombo action="simul"
+>&Ctrl;&Shift;<keycap
+>E</keycap
+></keycombo
+></shortcut
+> <guimenu
+>Beeld</guimenu
+><guisubmenu
+>Beeld splitsen</guisubmenu
+><guimenuitem
+>Maximale huidige weergave omschakelen</guimenuitem
+></menuchoice>
+</term>
+<listitem
+><para
+><action
+>Schakelt de huidige weergave tussen de huidige grootte en de gemaximaliseerde grootte</action>
+</para
+></listitem>
+</varlistentry>
+
+<varlistentry>
+<term
+><menuchoice
+><shortcut
+><keycombo action="simul"
+>&Ctrl;&Shift;<keycap
+>\</keycap
+></keycombo
+></shortcut
+> <guimenu
+>Beeld</guimenu
+><guisubmenu
+>Beeld splitsen</guisubmenu
+><guimenuitem
+>Alle weergaven gelijke grootte</guimenuitem
+></menuchoice>
+</term>
+<listitem
+><para
+><action
+>Stelt dezelfde grootte in voor alle weergaven</action>
+</para
+></listitem>
+</varlistentry>
 
 <varlistentry>
 <term
@@ -1373,7 +1615,7 @@ Various search improvements
 ></listitem>
 </varlistentry>
 
-<varlistentry>
+<varlistentry id="save-layout">
 <term
 ><menuchoice
 ><guimenu
@@ -1410,6 +1652,48 @@ Various search improvements
 ></menuchoice
 >.</action
 > De standaard indelingen (2x2, 2x1 en 1x2) kunnen geladen worden via de werkbalk. </para
+></listitem>
+</varlistentry>
+
+<varlistentry>
+<term
+><menuchoice
+><guimenu
+>Beeld</guimenu
+><guimenuitem
+>Eenmalige speurders</guimenuitem
+></menuchoice
+></term>
+<listitem
+><para
+><action
+>De volgende monitoren melden slechts één keer en zijn daarna uitgeschakeld. </action>
+</para
+></listitem>
+</varlistentry>
+
+<varlistentry>
+<term
+><menuchoice
+><shortcut
+><keycombo action="simul"
+>&Ctrl;&Shift;<keycap
+>R</keycap
+></keycombo
+></shortcut
+> <guimenu
+>Beeld</guimenu
+><guimenuitem
+>Monitor voor prompt</guimenuitem
+></menuchoice
+></term>
+<listitem
+><para
+><action
+>Schakelt het speuren naar een shell-prompt in het huidige tabblad om.</action>
+</para
+><para
+>Wanneer een shell-prompt getoond wordt zal &konsole; een melding tonen. Deze optie wordt alleen getoond wanneer semantische integratie in de shell is ingeschakeld. </para
 ></listitem>
 </varlistentry>
 
@@ -1776,6 +2060,16 @@ Various search improvements
 </variablelist>
 </sect2>
 
+<sect2 id="plugins-menu">
+<title
+>Menu Plug-ins</title>
+
+<para
+>Elke geïnstalleerde plug-in zal in een lijst komen of "Geen plug-ins beschikbaar" </para>
+
+</sect2>
+
+
 <sect2 id="settings-menu">
 <title
 >Menu Instellingen</title>
@@ -1828,6 +2122,23 @@ Various search improvements
 ><para
 ><action
 >Opent een bewerker om de profielen te beheren</action>
+</para>
+</listitem>
+</varlistentry>
+
+<varlistentry>
+<term
+><menuchoice
+><guimenu
+>Instellingen</guimenu
+><guimenuitem
+>Kleurschema van venster</guimenuitem
+></menuchoice
+></term>
+<listitem
+><para
+><action
+>De &GUI; van &konsole; wijzigen naar het gespecificeerde schema</action>
 </para>
 </listitem>
 </varlistentry>
@@ -2305,7 +2616,7 @@ Various search improvements
 
 <chapter id="command-line-options">
 <title
->Commandoregel-opties</title>
+>Opdrachtregel-opties</title>
 
 <para
 >Als u &konsole; vanaf de commandoregel opstart, kunt u bepaalde opties opgeven om het gedrag ervan te wijzigen.</para>
@@ -2342,15 +2653,28 @@ Various search improvements
 <varlistentry>
 <term
 ><option
->--fallback-profile</option
+>--layout</option
+> <parameter
+>bestand</parameter
 ></term>
 <listitem
 ><para
->Gebruik het interne FALLBACK profiel. Deze optie is een sneltoets voor <option
->--profile</option
-> <parameter
->FALLBACK/</parameter
+><action
+>&konsole; opstarten</action
+> met een <link linkend="save-layout"
+>opgeslagen &JSON;-indelingsbestand</link
 >.</para
+></listitem>
+</varlistentry>
+
+<varlistentry>
+<term
+><option
+>--builtin-profile</option
+></term>
+<listitem
+><para
+>Het ingebouwde profiel gebruiken in plaats van het huidige standaard profiel.</para
 ></listitem>
 </varlistentry>
 
@@ -2642,7 +2966,7 @@ Various search improvements
 </variablelist>
 
 <para
->&konsole; accepteert ook algemene &Qt;- en &kf5-full;-opties, zie manpagina's qt5options en kf5options.</para>
+>&konsole; accepteert ook algemene &Qt;- en &kf6-full;-opties, zie manpagina's qt6options en kf6options.</para>
 
 </chapter>
 
