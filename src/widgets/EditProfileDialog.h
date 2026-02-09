@@ -8,37 +8,43 @@
 #ifndef EDITPROFILEDIALOG_H
 #define EDITPROFILEDIALOG_H
 
+#include <QtGlobal>
 // KDE
+#include <KNSCore/Entry>
 #include <KPageDialog>
-#include <KNS3/Entry>
 
 // Konsole
 #include "colorscheme/ColorScheme.h"
 #include "colorscheme/ColorSchemeEditor.h"
 #include "colorscheme/ColorSchemeViewDelegate.h"
+#include "konsoleprivate_export.h"
 
 #include "profile/Profile.h"
 #include "profile/ProfileGroup.h"
 
 #include "Enumeration.h"
-#include "keyboardtranslator/KeyboardTranslatorManager.h"
 #include "FontDialog.h"
 #include "LabelsAligner.h"
+#include "keyboardtranslator/KeyboardTranslatorManager.h"
 
 class KPluralHandlingSpinBox;
 class KLocalizedString;
 class QItemSelectionModel;
-namespace Ui {
-    class EditProfileGeneralPage;
-    class EditProfileTabsPage;
-    class EditProfileAppearancePage;
-    class EditProfileScrollingPage;
-    class EditProfileKeyboardPage;
-    class EditProfileMousePage;
-    class EditProfileAdvancedPage;
+class QTextCodec;
+
+namespace Ui
+{
+class EditProfileGeneralPage;
+class EditProfileTabsPage;
+class EditProfileAppearancePage;
+class EditProfileScrollingPage;
+class EditProfileKeyboardPage;
+class EditProfileMousePage;
+class EditProfileAdvancedPage;
 }
 
-namespace Konsole {
+namespace Konsole
+{
 /**
  * A dialog which allows the user to edit a profile.
  * After the dialog is created, it can be initialized with the settings
@@ -52,7 +58,7 @@ namespace Konsole {
  * the persistent argument set to false.  These changes are then
  * un-done when the dialog is closed.
  */
-class KONSOLEPRIVATE_EXPORT EditProfileDialog: public KPageDialog
+class KONSOLEPRIVATE_EXPORT EditProfileDialog : public KPageDialog
 {
     Q_OBJECT
 
@@ -86,16 +92,12 @@ public:
      * and make it easy for them to change it.
      */
     void selectProfileName();
-    const Profile::Ptr lookupProfile() const;
 
 public Q_SLOTS:
     // reimplemented
     void accept() override;
     // reimplemented
     void reject() override;
-
-protected:
-    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private Q_SLOTS:
     QSize sizeHint() const override;
@@ -114,6 +116,8 @@ private Q_SLOTS:
     void initialDirChanged(const QString &dir);
     void startInSameDir(bool);
     void commandChanged(const QString &command);
+    void semanticUpDown(bool);
+    void semanticInputClick(bool enable);
 
     // tab page
     void tabTitleFormatChanged(const QString &format);
@@ -126,19 +130,23 @@ private Q_SLOTS:
     void showTerminalSizeHint(bool);
     void setDimWhenInactive(bool);
     void setDimValue(int value);
+    void setBorderWhenActive(bool);
+    void setFocusBorderColor(const QColor &color);
     void showEnvironmentEditor();
 
     // appearance page
     void setAntialiasText(bool enable);
     void setBoldIntense(bool enable);
     void useFontLineCharacters(bool enable);
+    void useFontBrailleCharacters(bool enable);
     void newColorScheme();
     void editColorScheme();
     void saveColorScheme(const ColorScheme &scheme, bool isNewScheme);
     void removeColorScheme();
-    void gotNewColorSchemes(const KNS3::Entry::List &changedEntries);
     void setVerticalLine(bool);
     void setVerticalLineColumn(int);
+    // void focusBorderColor();
+    void focusBorderColorChanged(const QColor &color);
     void toggleBlinkingCursor(bool);
     void setCursorShape(int);
     void autoCursorColor();
@@ -148,6 +156,11 @@ private Q_SLOTS:
     void terminalMarginChanged(int margin);
     void lineSpacingChanged(int);
     void setTerminalCenter(bool enable);
+    void togglebidiRendering(bool);
+    void togglebidiTableDirOverride(bool);
+    void togglebidiLineLTR(bool);
+
+    void gotNewColorSchemes(const QList<KNSCore::Entry> &changedEntries);
 
     /**
      * Deletes the selected colorscheme from the user's home dir location
@@ -159,6 +172,7 @@ private Q_SLOTS:
     void colorSchemeSelected();
     void previewColorScheme(const QModelIndex &index);
     void showFontDialog();
+    void showEmojiFontDialog();
     void toggleMouseWheelZoom(bool enable);
 
     // scrolling page
@@ -170,6 +184,12 @@ private Q_SLOTS:
     void scrollHalfPage();
     void toggleHighlightScrolledLines(bool enable);
     void toggleReflowLines(bool enable);
+
+    void toggleScrollbarMarkerColor(QColor color);
+    void toggleScrollbarMarkerSize(double pSize);
+
+    void toggleScrollbarSearchLineColor(QColor color);
+    void toggleScrollbarSearchLineOpacity(int opacity);
 
     // keyboard page
     void editKeyBinding();
@@ -193,6 +213,7 @@ private Q_SLOTS:
     void pasteFromClipboard();
     void toggleAlternateScrolling(bool enable);
     void toggleAllowColorFilter(bool enable);
+    void toggleAllowMouseTracking(bool allow);
 
     void TripleClickModeChanged(int);
     void wordCharactersChanged(const QString &);
@@ -200,14 +221,11 @@ private Q_SLOTS:
     // advanced page
     void toggleBlinkingText(bool);
     void toggleFlowControl(bool);
-    void togglebidiRendering(bool);
     void updateUrlHintsModifier(bool);
     void toggleReverseUrlHints(bool);
+    void setAutoSaveInterval(int);
 
-    void setDefaultCodec(QTextCodec *);
-
-    // apply the first previewed changes stored up by delayedPreview()
-    void delayedPreviewActivate();
+    void setDefaultCodec(const QByteArray &codec);
 
     void setTextEditorCombo(const Profile::Ptr &profile);
 
@@ -215,6 +233,12 @@ private Q_SLOTS:
     void linkEscapeSequenceTextsChanged();
 
     void peekPrimaryKeySequenceChanged();
+
+    void toggleWordMode(bool mode);
+    void toggleWordModeAttr(bool mode);
+    void toggleWordModeAscii(bool mode);
+    void toggleWordModeBrahmic(bool mode);
+    void toggleIgnoreWcWidth(bool ignore);
 
 private:
     Q_DISABLE_COPY(EditProfileDialog)
@@ -227,7 +251,7 @@ private:
         KeyboardPage,
         MousePage,
         AdvancedPage,
-        PagesCount
+        PagesCount,
     };
 
     // initialize various pages of the dialog
@@ -264,28 +288,27 @@ private:
     void showColorSchemeEditor(bool isNewScheme);
     void closeColorSchemeEditor();
 
-    void preview(int property, const QVariant &value);
-    void delayedPreview(int property, const QVariant &value);
-    void unpreview(int property);
+    void preview(Profile::Property prop, const QVariant &value);
+    void unpreview(Profile::Property prop);
     void unpreviewAll();
     void enableIfNonEmptySelection(QWidget *widget, QItemSelectionModel *selectionModel);
 
-    void updateCaption(const Profile::Ptr &profile, InitialProfileState state = EditProfileDialog::ExistingProfile);
+    void updateCaption(const Profile::Ptr &profile);
     void updateTransparencyWarning();
 
     void updateFontPreview(QFont font);
+    void updateEmojiFontPreview(QFont font);
 
     // Update _tempProfile in a way of respecting the apply button.
     // When used with some previewed property, this method should
     // always come after the preview operation.
     void updateTempProfileProperty(Profile::Property, const QVariant &value);
 
-    // helper method for creating an empty & hidden profile and assigning
-    // it to _tempProfile.
-    void createTempProfile();
+    // helper method for clearing all _tempProfile properties and marking it hidden
+    void resetTempProfile();
 
     // Enable or disable apply button, used only within
-    // updateTempProfileProperty().
+    // updateTempProfileProperty() or when toggling the default profile.
     void updateButtonApply();
 
     static QString groupProfileNames(const ProfileGroup::Ptr &group, int maxLength = -1);
@@ -309,20 +332,21 @@ private:
     // otherwise returns true.
     bool isProfileNameValid();
 
-    Ui::EditProfileGeneralPage      *_generalUi;
-    Ui::EditProfileTabsPage         *_tabsUi;
-    Ui::EditProfileAppearancePage   *_appearanceUi;
-    Ui::EditProfileScrollingPage    *_scrollingUi;
-    Ui::EditProfileKeyboardPage     *_keyboardUi;
-    Ui::EditProfileMousePage        *_mouseUi;
-    Ui::EditProfileAdvancedPage     *_advancedUi;
+    Ui::EditProfileGeneralPage *_generalUi = nullptr;
+    Ui::EditProfileTabsPage *_tabsUi = nullptr;
+    Ui::EditProfileAppearancePage *_appearanceUi = nullptr;
+    Ui::EditProfileScrollingPage *_scrollingUi = nullptr;
+    Ui::EditProfileKeyboardPage *_keyboardUi = nullptr;
+    Ui::EditProfileMousePage *_mouseUi = nullptr;
+    Ui::EditProfileAdvancedPage *_advancedUi = nullptr;
 
     using PageSetupMethod = void (EditProfileDialog::*)(const Profile::Ptr &);
     struct Page {
         Page(PageSetupMethod page = nullptr, bool update = false)
             : setupPage(page)
             , needsUpdate(update)
-        {}
+        {
+        }
 
         PageSetupMethod setupPage;
         bool needsUpdate;
@@ -334,14 +358,16 @@ private:
     Profile::Ptr _tempProfile;
     Profile::Ptr _profile;
 
-    QHash<int, QVariant> _previewedProperties;
+    bool _isDefault = false;
 
-    QHash<int, QVariant> _delayedPreviewProperties;
-    QTimer *_delayedPreviewTimer;
+    Profile::PropertyMap _previewedProperties;
 
-    ColorSchemeEditor *_colorDialog;
-    QDialogButtonBox *_buttonBox;
-    FontDialog *_fontDialog;
+    ColorSchemeEditor *_colorDialog = nullptr;
+    QDialogButtonBox *_buttonBox = nullptr;
+    FontDialog *_fontDialog = nullptr;
+    FontDialog *_emojiFontDialog = nullptr;
+
+    InitialProfileState _profileState = ExistingProfile;
 };
 
 }

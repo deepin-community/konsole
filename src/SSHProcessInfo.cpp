@@ -8,25 +8,27 @@
 #include "SSHProcessInfo.h"
 
 // Unix
-#include <sys/socket.h>
-#include <netinet/in.h>
+#ifndef Q_OS_WIN
 #include <arpa/inet.h>
-#include <unistd.h>
+#include <cerrno>
+#include <netinet/in.h>
 #include <pwd.h>
 #include <sys/param.h>
-#include <cerrno>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif // Q_OS_WIN
 
 // Qt
 #include <QDebug>
 
 using namespace Konsole;
 
-SSHProcessInfo::SSHProcessInfo(const ProcessInfo &process) :
-    _process(process),
-    _user(QString()),
-    _host(QString()),
-    _port(QString()),
-    _command(QString())
+SSHProcessInfo::SSHProcessInfo(const ProcessInfo &process)
+    : _process(process)
+    , _user(QString())
+    , _host(QString())
+    , _port(QString())
+    , _command(QString())
 {
     bool ok = false;
 
@@ -177,6 +179,9 @@ QString SSHProcessInfo::format(const QString &input) const
         output.replace(QLatin1String("%U"), _user + QLatin1Char('@'));
     }
 
+#ifdef Q_OS_WIN
+    // TODO
+#else
     // test whether host is an ip address
     // in which case 'short host' and 'full host'
     // markers in the input string are replaced with
@@ -189,9 +194,13 @@ QString SSHProcessInfo::format(const QString &input) const
         output.replace(QLatin1String("%h"), _host.left(_host.indexOf(QLatin1Char('.'))));
     }
 
-    output.replace(QLatin1String("%H"), _host);
+    QString fullHost = _host;
+    if (!_port.isEmpty() && _port != QLatin1String("22")) {
+        fullHost.append(QLatin1Char(':'));
+        fullHost.append(_port);
+    }
+    output.replace(QLatin1String("%H"), fullHost);
     output.replace(QLatin1String("%c"), _command);
-
+#endif
     return output;
 }
-

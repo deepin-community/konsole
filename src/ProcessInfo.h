@@ -12,7 +12,10 @@
 #include <QString>
 #include <QVector>
 
-namespace Konsole {
+#include "konsoleprivate_export.h"
+
+namespace Konsole
+{
 /**
  * Takes a snapshot of the state of a process and provides access to
  * information such as the process name, parent process,
@@ -55,7 +58,7 @@ namespace Konsole {
  *   }
  * @endcode
  */
-class ProcessInfo
+class KONSOLEPRIVATE_EXPORT ProcessInfo
 {
 public:
     /**
@@ -63,8 +66,10 @@ public:
      * the current platform which provides information about a given process.
      *
      * @param pid The pid of the process to examine
+     * @param sessionPid -1 if examined process is session process,
+     *		else will be pid of session process of the tab housing examined process
      */
-    static ProcessInfo *newInstance(int pid);
+    static ProcessInfo *newInstance(int pid, int sessionPid = -1);
 
     virtual ~ProcessInfo()
     {
@@ -75,6 +80,11 @@ public:
      * be called before attempting to use any of the accessor methods.
      */
     void update();
+
+    /**
+     * Reads the most recent arguments passed to the process.
+     */
+    void refreshArguments();
 
     /** Returns true if the process state was read successfully. */
     bool isValid() const;
@@ -152,7 +162,7 @@ public:
         /** The nature of the error is unknown. */
         UnknownError,
         /** Konsole does not have permission to obtain the process information. */
-        PermissionsError
+        PermissionsError,
     };
 
     /**
@@ -167,7 +177,7 @@ public:
         ARGUMENTS = 8,
         NAME = 16,
         CURRENT_DIR = 32,
-        UID = 64
+        UID = 64,
     };
     Q_DECLARE_FLAGS(Fields, Field)
 
@@ -206,11 +216,26 @@ protected:
     virtual void readProcessInfo(int pid) = 0;
 
     /**
+     * Only reads and updates the name of the process
+     * @param pid process ID to use
+     * @return true on success
+     */
+    virtual bool readProcessName(int pid) = 0;
+
+    /**
      * Determine the current directory of the process.
      * @param pid process ID to use
      * @return true on success
      */
     virtual bool readCurrentDir(int pid) = 0;
+
+    /**
+     * Determine what arguments were passed to the process.
+     * Sets _arguments.
+     * @param pid process ID to use
+     * @return true on success
+     */
+    virtual bool readArguments(int pid) = 0;
 
     /* Read the user name */
     virtual void readUserName(void) = 0;
@@ -251,7 +276,6 @@ protected:
     bool userNameRequired() const;
 
 private:
-
     Fields _fields;
 
     int _pid;
@@ -270,11 +294,11 @@ private:
 
     QVector<QString> _arguments;
 
-    static QSet<QString> commonDirNames();
-    static QSet<QString> _commonDirNames;
+    static QStringList commonDirNames();
+    static QStringList _commonDirNames;
 };
 Q_DECLARE_OPERATORS_FOR_FLAGS(ProcessInfo::Fields)
 
 }
 
-#endif //PROCESSINFO_H
+#endif // PROCESSINFO_H

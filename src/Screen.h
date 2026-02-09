@@ -12,26 +12,43 @@
 #include <memory>
 
 // Qt
+#include <QBitArray>
 #include <QRect>
 #include <QSet>
-#include <QVector>
-#include <QBitArray>
 #include <QVarLengthArray>
+#include <QVector>
 
 // Konsole
 #include "../characters/Character.h"
 #include "konsoleprivate_export.h"
 
-#define MODE_Origin    0
-#define MODE_Wrap      1
-#define MODE_Insert    2
-#define MODE_Screen    3
-#define MODE_Cursor    4
-#define MODE_NewLine   5
+#define MODE_Origin 0
+#define MODE_Wrap 1
+#define MODE_Insert 2
+#define MODE_Screen 3
+#define MODE_Cursor 4
+#define MODE_NewLine 5
 #define MODE_AppScreen 6
-#define MODES_SCREEN   7
+#define MODE_SelectCursor 7
+#define MODES_SCREEN 8
 
-namespace Konsole {
+#define REPL_None 0
+#define REPL_PROMPT 1
+#define REPL_INPUT 2
+#define REPL_OUTPUT 3
+
+struct TerminalGraphicsPlacement_t {
+    QPixmap pixmap;
+    qint64 id;
+    qint64 pid;
+    int z, X, Y, col, row, cols, rows;
+    qreal opacity;
+    bool scrolling;
+    enum source { Sixel, iTerm, Kitty } source;
+};
+
+namespace Konsole
+{
 class TerminalCharacterDecoder;
 class TerminalDisplay;
 class HistoryType;
@@ -78,7 +95,10 @@ public:
         ConvertToHtml = 0x1,
         PreserveLineBreaks = 0x2,
         TrimLeadingWhitespace = 0x4,
-        TrimTrailingWhitespace = 0x8
+        TrimTrailingWhitespace = 0x8,
+        ExcludePrompt = 0x10,
+        ExcludeInput = 0x20,
+        ExcludeOutput = 0x40,
     };
     Q_DECLARE_FLAGS(DecodingOptions, DecodingOption)
 
@@ -130,6 +150,16 @@ public:
     void setCursorX(int x);
     /** Position the cursor at line @p y, column @p x. */
     void setCursorYX(int y, int x);
+
+    void initSelCursor();
+    int selCursorUp(int n);
+    int selCursorDown(int n);
+    int selCursorLeft(int n);
+    int selCursorRight(int n);
+
+    int selSetSelectionStart(int mode);
+    int selSetSelectionEnd(int mode);
+
     /**
      * Sets the margins for scrolling the screen.
      *
@@ -296,6 +326,7 @@ public:
      * @see Character::rendition
      */
     void setRendition(RenditionFlags rendition);
+    void setUnderlineType(int type);
     /**
      * Disables the given @p rendition flag.  Rendition flags control the appearance
      * of characters on the screen.
@@ -328,10 +359,17 @@ public:
      */
     void setDefaultRendition();
 
+    void setULColor(int space, int color);
+
+    CharacterColor const *ulColorTable() const
+    {
+        return _ulColors;
+    }
+
     /** Returns the column which the cursor is positioned at. */
-    int  getCursorX() const;
+    int getCursorX() const;
     /** Returns the line which the cursor is positioned on. */
-    int  getCursorY() const;
+    int getCursorY() const;
 
     /**
      * Resets the state of the screen.  This resets the various screen modes
@@ -347,10 +385,13 @@ public:
      * <li>New line mode is disabled.  TODO Document me</li>
      * </ul>
      *
-     * If @p clearScreen is true then the screen contents are erased entirely,
-     * otherwise they are unaltered.
+     * If @p softReset is true then perform a DECSTR,
+     * otherwise perform RIS (Reset to Initial State).
+     *
+     * If @p preservePrompt is true, then attempt to preserve the
+     * line with the command prompt even on a RIS.
      */
-    void reset();
+    void reset(bool softReset = false, bool preservePrompt = false);
 
     /**
      * Displays a new character at the current cursor position.
@@ -439,8 +480,14 @@ public:
      *
      * @param x The column index of the last character in the selection.
      * @param y The line index of the last character in the selection.
+     * @param trimTrailingWhitespace True if trailing whitespace is trimmed from the selection
      */
-    void setSelectionEnd(const int x, const int y);
+    void setSelectionEnd(const int x, const int y, const bool trimTrailingWhitespace);
+
+    /**
+     * Selects a range of characters with the same REPL mode as the character at (@p x, @p y)
+     */
+    void selectReplContigious(const int x, const int y);
 
     /**
      * Retrieves the start of the selection or the cursor position if there
@@ -461,9 +508,9 @@ public:
     bool hasSelection() const;
 
     /**
-      *  Returns true if the character at (@p x, @p y) is part of the
-      *  current selection.
-      */
+     *  Returns true if the character at (@p x, @p y) is part of the
+     *  current selection.
+     */
     bool isSelected(const int x, const int y) const;
 
     /**
@@ -520,7 +567,39 @@ public:
      *
      * @param enable true to apply the attribute to the current line or false to remove it
      */
-    void setLineProperty(LineProperty property, bool enable);
+    void setLineProperty(quint16 property, bool enable);
+
+    /**
+     * Set REPL mode (shell integration)
+     *
+     * @param mode is the REPL mode
+     * Possible modes are:
+     * REPL_None
+     * REPL_PROMPT
+     * REPL_INPUT
+     * REPL_OUTPUT
+     */
+    void setReplMode(int mode);
+    void setExitCode(int exitCode);
+    /** Return true if semantic shell integration is in use. */
+    bool hasRepl() const
+    {
+        return _hasRepl;
+    }
+    /** Return current REPL mode */
+    int replMode() const
+    {
+        return _replMode;
+    }
+    /** Return location of current REPL mode start. */
+    std::pair<int, int> replModeStart() const
+    {
+        return _replModeStart;
+    }
+    std::pair<int, int> replModeEnd() const
+    {
+        return _replModeEnd;
+    }
 
     /**
      * Returns the number of lines that the image has been scrolled up or down by,
@@ -556,6 +635,8 @@ public:
      */
     int droppedLines() const;
 
+    int fastDroppedLines() const;
+
     /**
      * Resets the count of the number of lines dropped from
      * the history.
@@ -563,9 +644,9 @@ public:
     void resetDroppedLines();
 
     /**
-      * Fills the buffer @p dest with @p count instances of the default (ie. blank)
-      * Character style.
-      */
+     * Fills the buffer @p dest with @p count instances of the default (ie. blank)
+     * Character style.
+     */
     static void fillWithDefaultChar(Character *dest, int count);
 
     void setCurrentTerminalDisplay(TerminalDisplay *display)
@@ -584,7 +665,7 @@ public:
         for (int i = 0; i < _lines; ++i) {
             const ImageLine &il = _screenLines[i];
             for (int j = 0; j < il.length(); ++j) {
-                if (il[j].rendition & RE_EXTENDED_CHAR) {
+                if (il[j].rendition.f.extended) {
                     result << il[j].character;
                 }
             }
@@ -592,7 +673,10 @@ public:
         return result;
     }
 
+    void setEnableUrlExtractor(const bool enable);
+
     static const Character DefaultChar;
+    static const Character VisibleChar;
 
     // Return the total number of lines before resize (fix scroll glitch)
     int getOldTotalLines();
@@ -601,40 +685,75 @@ public:
     // Set reflow condition
     void setReflowLines(bool enable);
 
-private:
-    //copies a line of text from the screen or history into a stream using a
-    //specified character decoder.  Returns the number of lines actually copied,
-    //which may be less than 'count' if (start+count) is more than the number of characters on
-    //the line
-    //
-    //line - the line number to copy, from 0 (the earliest line in the history) up to
-    //         history->getLines() + lines - 1
-    //start - the first column on the line to copy
-    //count - the number of characters on the line to copy
-    //decoder - a decoder which converts terminal characters (an Character array) into text
-    //appendNewLine - if true a new line character (\n) is appended to the end of the line
-    //isBlockSelectionMode - takes that in consideration while appending a new line.
-    int  copyLineToStream(int line, int start, int count, TerminalCharacterDecoder *decoder,
-                          bool appendNewLine, bool isBlockSelectionMode, const DecodingOptions options) const;
+    /* Graphics display functions */
+    void addPlacement(QPixmap pixmap,
+                      int &rows,
+                      int &cols,
+                      int row = -1,
+                      int col = -1,
+                      enum TerminalGraphicsPlacement_t::source source = TerminalGraphicsPlacement_t::Sixel,
+                      bool scrolling = true,
+                      int moveCursor = 1,
+                      bool leaveText = false,
+                      int z = -1000,
+                      int id = -1,
+                      int pid = -1,
+                      qreal opacity = 1.0,
+                      int X = 0,
+                      int Y = 0);
+    TerminalGraphicsPlacement_t *getGraphicsPlacement(unsigned int i);
+    void delPlacements(int = 'a', qint64 = 0, qint64 = -1, int = 0, int = 0, int = 0);
 
-    //fills a section of the screen image with the character 'c'
-    //the parameters are specified as offsets from the start of the screen image.
-    //the loc(x,y) macro can be used to generate these values from a column,line pair.
-    //if resetLineRendition is true, all completely cleared lines will be set to single-width.
+    bool hasGraphics() const
+    {
+        return _hasGraphics;
+    }
+    void setIgnoreWcWidth(bool ignore);
+
+    QList<int> getCharacterCounts() const;
+
+private:
+    // copies a line of text from the screen or history into a stream using a
+    // specified character decoder.  Returns the number of lines actually copied,
+    // which may be less than 'count' if (start+count) is more than the number of characters on
+    // the line
+    //
+    // line - the line number to copy, from 0 (the earliest line in the history) up to
+    //         history->getLines() + lines - 1
+    // start - the first column on the line to copy
+    // count - the number of characters on the line to copy
+    // decoder - a decoder which converts terminal characters (an Character array) into text
+    // appendNewLine - if true a new line character (\n) is appended to the end of the line
+    // isBlockSelectionMode - takes that in consideration while appending a new line.
+    int copyLineToStream(int line,
+                         int start,
+                         int count,
+                         TerminalCharacterDecoder *decoder,
+                         bool appendNewLine,
+                         bool isBlockSelectionMode,
+                         const DecodingOptions options) const;
+
+    // fills a section of the screen image with the character 'c'
+    // the parameters are specified as offsets from the start of the screen image.
+    // the loc(x,y) macro can be used to generate these values from a column,line pair.
+    // if resetLineRendition is true, all completely cleared lines will be set to single-width.
     void clearImage(int loca, int loce, char c, bool resetLineRendition = true);
 
-    //move screen image between 'sourceBegin' and 'sourceEnd' to 'dest'.
-    //the parameters are specified as offsets from the start of the screen image.
-    //the loc(x,y) macro can be used to generate these values from a column,line pair.
+    // erases a rectangular section of the screen.
+    void eraseBlock(int y, int x, int height, int width);
+
+    // move screen image between 'sourceBegin' and 'sourceEnd' to 'dest'.
+    // the parameters are specified as offsets from the start of the screen image.
+    // the loc(x,y) macro can be used to generate these values from a column,line pair.
     //
-    //NOTE: moveImage() can only move whole lines
+    // NOTE: moveImage() can only move whole lines
     void moveImage(int dest, int sourceBegin, int sourceEnd);
     // scroll up 'n' lines in current region, clearing the bottom 'n' lines
     void scrollUp(int from, int n);
     // scroll down 'n' lines in current region, clearing the top 'n' lines
     void scrollDown(int from, int n);
 
-    //when we handle scroll commands, we need to know which screenwindow will scroll
+    // when we handle scroll commands, we need to know which screenwindow will scroll
     TerminalDisplay *_currentTerminalDisplay;
 
     void addHistLine();
@@ -649,8 +768,7 @@ private:
     bool isSelectionValid() const;
     // copies text from 'startIndex' to 'endIndex' to a stream
     // startIndex and endIndex are positions generated using the loc(x,y) macro
-    void writeToStream(TerminalCharacterDecoder *decoder, int startIndex, int endIndex,
-                       const DecodingOptions options) const;
+    void writeToStream(TerminalCharacterDecoder *decoder, int startIndex, int endIndex, const DecodingOptions options) const;
     // copies 'count' lines from the screen buffer into 'dest',
     // starting from 'startLine', where 0 is the first line in the screen buffer
     void copyFromScreen(Character *dest, int startLine, int count) const;
@@ -658,12 +776,7 @@ private:
     // starting from 'startLine', where 0 is the first line in the history
     void copyFromHistory(Character *dest, int startLine, int count) const;
 
-    // Sets the text selection colors, either:
-    // - using reverseRendition(), which inverts the foreground/background
-    //   colors OR
-    // - setting the RE_BLEND_SELECTION_COLORS RenditionFlag, which will
-    //   blend the foreground/background colors
-    void setTextSelectionRendition(Character &ch) const;
+    Character getCharacter(int col, int row) const;
 
     // returns a buffer that can hold at most 'count' characters,
     // where the number of reallocations and object reinitializations
@@ -678,7 +791,7 @@ private:
     // Get the cursor line after checking if its app mode or not
     int getCursorLine();
     // Set the cursor line after checking if its app mode or not
-    void setCursorLine (int newLine);
+    void setCursorLine(int newLine);
 
     int getLineLength(const int line) const;
 
@@ -690,20 +803,22 @@ private:
     int _lines;
     int _columns;
 
-    typedef QVector<Character> ImageLine;      // [0..columns]
-    QVector<ImageLine> _screenLines;             // [lines]
-    int _screenLinesSize;                // _screenLines.size()
+    typedef QVector<Character> ImageLine; // [0..columns]
+    std::vector<ImageLine> _screenLines; // [lines]
+    int _screenLinesSize; // _screenLines.size()
 
     int _scrolledLines;
     QRect _lastScrolledRegion;
 
     int _droppedLines;
+    int _fastDroppedLines;
 
     int _oldTotalLines;
     bool _isResize;
     bool _enableReflowLines;
 
-    QVector<LineProperty> _lineProperties;
+    std::vector<LineProperty> _lineProperties;
+    LineProperty linePropertiesAt(unsigned int line);
 
     // history buffer ---------------
     std::unique_ptr<HistoryScroll> _history;
@@ -712,10 +827,19 @@ private:
     int _cuX;
     int _cuY;
 
+    // select mode cursor location
+    int _selCuX{};
+    int _selCuY{};
+
     // cursor color and rendition info
     CharacterColor _currentForeground;
     CharacterColor _currentBackground;
-    RenditionFlags _currentRendition;
+    RenditionFlagsC _currentRendition;
+
+    CharacterColor _ulColors[15];
+    int _ulColorQueueStart;
+    int _ulColorQueueEnd;
+    int _currentULColor;
 
     // margins ----------------
     int _topMargin;
@@ -724,6 +848,14 @@ private:
     // states ----------------
     int _currentModes[MODES_SCREEN];
     int _savedModes[MODES_SCREEN];
+    int _replMode;
+    bool _hasRepl;
+    bool _replHadOutput;
+    std::pair<int, int> _replModeStart;
+    std::pair<int, int> _replModeEnd;
+    std::pair<int, int> _replLastOutputStart;
+    std::pair<int, int> _replLastOutputEnd;
+    int commandCounter = 0;
 
     // ----------------------------
 
@@ -731,30 +863,32 @@ private:
 
     // selection -------------------
     int _selBegin; // The first location selected.
-    int _selTopLeft;    // TopLeft Location.
-    int _selBottomRight;    // Bottom Right Location.
-    bool _blockSelectionMode;  // Column selection mode
+    int _selTopLeft; // TopLeft Location.
+    int _selBottomRight; // Bottom Right Location.
+    bool _blockSelectionMode; // Column selection mode
 
     // effective colors and rendition ------------
     CharacterColor _effectiveForeground; // These are derived from
     CharacterColor _effectiveBackground; // the cu_* variables above
-    RenditionFlags _effectiveRendition;  // to speed up operation
+    RenditionFlagsC _effectiveRendition; // to speed up operation
 
     class SavedState
     {
     public:
-        SavedState() :
-            cursorColumn(0),
-            cursorLine(0),
-            rendition(0),
-            foreground(CharacterColor()),
-            background(CharacterColor())
+        SavedState()
+            : cursorColumn(0)
+            , cursorLine(0)
+            , originMode(0)
+            , rendition({0})
+            , foreground(CharacterColor())
+            , background(CharacterColor())
         {
         }
 
         int cursorColumn;
         int cursorLine;
-        RenditionFlags rendition;
+        int originMode;
+        RenditionFlagsC rendition;
         CharacterColor foreground;
         CharacterColor background;
     };
@@ -769,13 +903,20 @@ private:
     void toggleUrlInput();
 
     // Vt102Emulation defined max argument value that can be passed to a Screen function
-    const int MAX_SCREEN_ARGUMENT = 40960; 
+    const int MAX_SCREEN_ARGUMENT = 40960;
+
+    /* Graphics */
+    void addPlacement(std::unique_ptr<TerminalGraphicsPlacement_t> &u);
+    std::vector<std::unique_ptr<TerminalGraphicsPlacement_t>> _graphicsPlacements;
+    void scrollPlacements(int n, qint64 below = INT64_MAX, qint64 above = INT64_MAX);
+    bool _hasGraphics;
+
+    //
+    bool _ignoreWcWidth;
 };
 
 Q_DECLARE_OPERATORS_FOR_FLAGS(Screen::DecodingOptions)
 
 }
-
-
 
 #endif // SCREEN_H

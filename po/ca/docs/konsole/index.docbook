@@ -74,7 +74,9 @@
 ><year
 >2018</year
 ><year
->2020</year>
+>2020</year
+><year
+>2021</year>
 <holder
 >&Kurt.Hindenburg;</holder>
 </copyright>
@@ -90,9 +92,9 @@
 >&FDLNotice;</legalnotice>
 
 <date
->25 d'abril de 2021</date>
+>23 d'abril de 2024</date>
 <releaseinfo
->Aplicacions 21.08</releaseinfo>
+>KDE Gear 24.05</releaseinfo>
 
 <abstract
 ><para
@@ -139,7 +141,7 @@
 <para
 >El &konsole; utilitza la noció de desplaçar enrere per a permetre als usuaris veure la sortida mostrada anteriorment. De manera predeterminada, el desplaçament enrere està activat i establert a desar 1.000 línies de la sortida, a més del que es mostra actualment a la pantalla. </para>
 <para
->Segons les línies es van desplaçant fora de la part superior de la pantalla, es poden tornar a veure movent la barra de desplaçament cap a amunt, movent la roda del ratolí o usant les tecles <keycombo action="simul"
+>Segons les línies es van desplaçant fora de la part superior de la pantalla, es poden tornar a veure movent la barra de desplaçament cap amunt, movent la roda del ratolí o usant les tecles <keycombo action="simul"
 >&Maj;<keycap
 >Re Pàg</keycap
 ></keycombo
@@ -173,11 +175,65 @@
 
 </sect1>
 
+<sect1 id="selection">
+<title
+>Mode de selecció</title>
+<para
+>El &konsole; té un mode de selecció per teclat. En aquest mode és possible moure's per l'historial i seleccionar text sense el ratolí.</para>
+
+<para
+>Entreu i sortiu d'aquest mode emprant la drecera de teclat predeterminada (<keycombo action="simul"
+>&Ctrl;&Maj;<keycap
+>D</keycap
+></keycombo
+>). </para>
+
+<para
+><keycap
+>Esc</keycap
+> també surt del mode de selecció per teclat. </para>
+
+<para
+>Moure el cursor: Fletxes, <keycap
+>Re Pàg</keycap
+>, <keycap
+>Av Pàg</keycap
+>, <keycap
+>Inici</keycap
+>, <keycap
+>Fi</keycap
+>. </para>
+
+<para
+>Moure el cursor a l'estil del <application
+>vi</application
+>: h,j,k,l per a moure's un caràcter, <keycap
+>Ctrl</keycap
+>+b,f,u,d per a retrocedir/avançar una pàgina o retrocedir/avançar mitja pàgina.</para>
+
+<para
+>Seleccioneu el text emprant <keycap
+>Ctrl</keycap
+> o <keycap
+>Maj</keycap
+> amb les fletxes, o emprant <keycap
+>V</keycap
+> per a iniciar la selecció, moure el cursor i després <keycap
+>V</keycap
+> una altra vegada per a acabar la selecció. <keycombo
+>&Maj;<keycap
+>V</keycap
+></keycombo
+> selecciona línies senceres en lloc de caràcters. </para>
+
+</sect1>
+
+
 <sect1 id="profiles">
 <title
 >Perfils</title>
 <para
->Els perfils permeten a l'usuari ràpida i fàcilment automatitzar l'execució d'ordres comuns. Com a exemples es poden incloure: <itemizedlist>
+>Els perfils permeten a l'usuari ràpidament i fàcilment automatitzar l'execució d'ordres comunes. Com a exemples es poden incloure: <itemizedlist>
 <listitem
 ><para
 >ssh en una altra màquina.</para
@@ -248,7 +304,7 @@
 
 <listitem
 ><para
->Sobre les altres pestanyes del diàleg, configureu l'aparença d'aquesta sessió. Podeu configurar diferents tipus de lletra, un esquema de color, tipus de $<envar
+>Sobre les altres pestanyes del diàleg, configureu l'aparença d'aquesta sessió. Podeu configurar lletres, un esquema de color, tipus de $<envar
 >TERM</envar
 > i moltes altres opcions per a cada sessió.</para
 ></listitem>
@@ -264,17 +320,6 @@
 
 </orderedlist>
 </para>
-
-<para
->Tots els perfils que s'han marcat a <guilabel
->Mostra en el menú</guilabel
-> es mostraran pel seu nom en el menú <menuchoice
-><guimenu
->Fitxer</guimenu
-><guisubmenu
->Pestanya nova</guisubmenu
-></menuchoice
->. No hi haurà submenú si només es mostra el perfil predeterminat. </para>
 
 </sect1>
 
@@ -303,7 +348,7 @@
 >Copia</guimenuitem
 > des del menú <guimenu
 >Edita</guimenu
-> per a copiar el text marcat al porta-retalls i que es pugui usar més tard amb el &konsole; o una altra aplicació. El text seleccionat es pot arrossegar i deixar en aplicacions compatibles. Manteniu premuda la tecla &Ctrl; i arrossegueu el text cap a la ubicació desitjada.</para>
+> per a copiar el text marcat al porta-retalls i que es pugui usar més tard amb el &konsole; o una altra aplicació. El text seleccionat es pot arrossegar i deixar anar en aplicacions compatibles. Manteniu premuda la tecla &Ctrl; i arrossegueu el text cap a la ubicació desitjada.</para>
 
 <para
 >Normalment, s'inseriran caràcters de salt de línia al final de cada línia seleccionada. Això és millor per a retallar codi font, o la sortida d'una ordre en particular. Per a text normal, els salts de línia no solen ser importants. A vegades un preferiria que el text fos una cadena de caràcters que es formati automàticament en enganxar-los en una altra aplicació. Per a seleccionar el mode de text com a cadena, manteniu premuda la tecla &Ctrl; mentre continueu seleccionant normalment.</para>
@@ -437,19 +482,19 @@
 
 <sect1 id="drag-and-drop">
 <title
->Arrossegar i deixar</title>
+>Arrossegar i deixar anar</title>
 <para
 >Si arrossegueu un fitxer, carpeta o &URL; sobre una finestra del &konsole;, apareixerà un menú contextual amb les següents accions: </para>
 <screenshot>
 <screeninfo
->Menú contextual «Arrossega i deixa»</screeninfo>
+>Menú contextual «Arrossega i deixa anar»</screeninfo>
 <mediaobject>
 <imageobject>
 <imagedata fileref="draganddrop-contextmenu.png" format="PNG"/>
 </imageobject>
 <textobject>
 <phrase
->Menú contextual «Arrossega i deixa»</phrase>
+>Menú contextual «Arrossega i deixa anar»</phrase>
 </textobject>
 </mediaobject>
 </screenshot>
@@ -466,7 +511,7 @@
 </term
 > <listitem>
 <para
->Mou l'element arrossegat dins la carpeta actual. Aquest element només apareixerà al menú contextual si teniu els drets per a eliminar el fitxer o la carpeta en qüestió. </para
+>Mou l'element arrossegat dins la carpeta actual. Aquest element només apareixerà al menú contextual si teniu els drets per a suprimir el fitxer o la carpeta en qüestió. </para
 ></listitem>
 </varlistentry>
 
@@ -519,7 +564,7 @@
 <term
 ><menuchoice>
 <guimenuitem
->Canvia el directori a </guimenuitem
+>Canvia el directori a</guimenuitem
 > </menuchoice>
 </term
 > <listitem>
@@ -539,20 +584,227 @@
 </term
 > <listitem>
 <para
->Suspèn l'acció arrossega i deixa.</para
+>Suspèn l'acció d'arrossegar i deixar anar.</para
 ></listitem>
 </varlistentry>
 
 </variablelist>
 
 <para
->Si premeu les dreceres abans de deixar anar el &BER; durant l'arrossega i deixa, no apareixerà cap menú contextual i les accions s'executaran immediatament. </para>
+>Si premeu les dreceres abans de deixar anar el &BER; durant l'arrossegament i deixat anar, no apareixerà cap menú contextual i les accions s'executaran immediatament. </para>
 
 <para
->Si voleu utilitzar de manera predeterminada la tecla &Ctrl; per a arrossegar i deixar, o inhabilitar el menú contextual per a inserir els &URL; com a text, activeu les opcions corresponents a la pestanya <guilabel
+>Si voleu utilitzar de manera predeterminada la tecla &Ctrl; per a arrossegar i deixar anar, o inhabilitar el menú contextual per a inserir els &URL; com a text, activeu les opcions corresponents a la pestanya <guilabel
 >Ratolí</guilabel
 > en el diàleg de configuració del perfil. </para>
 
+</sect1>
+
+<sect1 id="semantic-shell-integration">
+<title
+>Integració semàntica de l'intèrpret d'ordres</title>
+
+<para
+>Un programa de l'intèrpret d'ordres que s'executa en el Konsole pot emetre seqüències d'escapada que divideixen el text que es mostra en tres tipus: indicador de l'intèrpret d'ordres, entrada de l'usuari i sortida de l'ordre. L'ús d'aquesta informació semàntica permet diverses millores en el Konsole. <itemizedlist>
+<listitem
+><para
+><keycombo action="simul"
+>&Ctrl;&Maj;<keycap
+>Re Pàg</keycap
+></keycombo
+> i <keycombo action="simul"
+>&Ctrl;&Maj;<keycap
+>Av Pàg</keycap
+></keycombo
+> desplaça amunt/avall a l'indicador d'ordres anterior/següent.</para
+></listitem>
+<listitem
+><para
+>Consells visuals:</para>
+<itemizedlist>
+<listitem
+><para
+>Es mostra una línia per sobre de cada indicador, els colors dels indicadors són menys intensos, i els colors de sortida són més intensos. </para
+></listitem>
+<listitem
+><para
+>Es mostra una barra vermella a l'esquerra de les línies d'entrada i sortida de les ordres que han donat un resultat d'error </para
+></listitem>
+<listitem
+><para
+>Un fons vermell per a les línies d'entrada i sortida de les ordres han donat un resultat d'error </para
+></listitem>
+<listitem
+><para
+>Es mostra una barra grisa a l'esquerra de les línies d'entrada i sortida de les altres ordres. </para
+></listitem>
+<listitem
+><para
+>Un fons gris per a les línies d'entrada i sortida de les altres ordres. </para
+></listitem>
+</itemizedlist>
+<para
+>Cadascun d'aquests es pot configurar per no mostrar mai, mostrar sempre, o només quan es mostren els consells d'URL. La configuració es troba a la pestanya <guilabel
+>Integració semàntica</guilabel
+> de la pàgina <guilabel
+>General</guilabel
+> de la finestra de configuració del perfil. </para
+></listitem>
+
+<listitem
+><para
+>Les opcions del menú contextual <guimenuitem
+>Copia l'entrada de l'usuari</guimenuitem
+>, <guimenuitem
+>Copia la sortida de l'ordre</guimenuitem
+> i <guimenuitem
+>Copia excepte l'indicador</guimenuitem
+> es poden utilitzar per a filtrar la selecció quan es copia al porta-retalls. </para
+></listitem>
+<listitem
+><para
+>Quan la selecció està buida, l'acció copia al porta-retalls copia la línia d'entrada actual si no està buida, o l'última sortida si no hi ha entrada actual. </para
+></listitem>
+<listitem
+><para
+>En prémer la fletxa amunt/avall quan s'edita una entrada llarga, el cursor se situarà una línia amunt/avall enviant el nombre adequat d'esdeveniments de tecla esquerra/dreta a l'intèrpret d'ordres. Es pot configurar a la configuració del perfil.</para
+></listitem>
+<listitem
+><para
+>En fer clic amb el ratolí sobre l'entrada de text, el cursor se situarà a la ubicació on s'ha fet clic. Es pot configurar a la configuració del perfil.</para
+></listitem>
+<listitem
+><para
+>En prémer la tecla &Ctrl; mentre es fa un triple clic del ratolí a la sortida d'una ordre, se selecciona la sortida sencera d'aquesta ordre.</para
+></listitem>
+</itemizedlist>
+</para>
+
+<para
+>Cal configurar la integració semàntica de l'intèrpret d'ordres en l'intèrpret d'ordres. En prémer <keycombo
+>&Ctrl;&Alt;<keycap
+>]</keycap
+></keycombo
+> s'enganxaran les ordres necessàries per al bash. Per a altres intèrprets d'ordres, com ara el fish, zsh, python, etc., consulteu la documentació del programa pertinent. </para>
+
+</sect1>
+
+
+<sect1 id="complex-text-rendering">
+<title
+>Disposició complexa del text</title>
+
+<para
+>A la pestanya <guilabel
+>Disposició complexa del text</guilabel
+> de la pàgina <guilabel
+>Aparença</guilabel
+> del diàleg <guilabel
+>Edita un perfil</guilabel
+>, trobareu les opcions que controlen la representació del text. </para>
+
+<para>
+<itemizedlist>
+<listitem
+><para
+><guilabel
+>Mode paraula</guilabel
+>: en aquest mode (algunes) cadenes es mostren senceres a la pantalla, en lloc de caràcter a caràcter. Això permet que les Qt representin correctament el text quan la forma d'un caràcter depengui dels caràcters que hi ha abans o després. Això podria provocar una posició incorrecta d'alguns caràcters. </para
+><para
+>Els espais sempre trenquen les cadenes, de manera que sempre estaran en les posicions correctes. Això assegura que els caràcters mai estan massa lluny de la seva posició correcta. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>Usa els mateixos atributs per a cada paraula sencera</guilabel
+>: quan això està activat, les paraules es representen amb els mateixos atributs (color de text, negreta, cursiva, etc.). Si un atribut canvia a mitja paraula, només tindrà efecte després del final de la paraula. Quan està desactivat, comença una paraula nova quan canvien els atributs. Això fa que els caràcters canviïn de forma i posició en moure el cursor o seleccionar el text. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>Caràcters ASCII</guilabel
+>: agrupa els caràcters ASCII en paraules com s'ha descrit anteriorment. L'efecte més notable d'aquesta opció és que l'activació mostra les lligadures de programació (per a les lletres que les permeten). P. ex. la cadena &lt;= es pot mostrar com a ⩽. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>Caràcters dels alfabets bràmics</guilabel
+>: agrupa els caràcters bràmics com s'ha descrit anteriorment. Sense aquesta opció (depenent de la lletra) algunes paraules poden no estar connectades com haurien. Amb aquesta opció activada, els caràcters bràmics poden aparèixer fora de posició. P. ex. el tercer caràcter de la segona línia podria no aparèixer directament sota el tercer caràcter de la primera línia. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>Lletra dels emojis</guilabel
+>: això permet especificar la lletra a usar per als caràcters Unicode d'emoji. Si no s'estableix, s'usarà la lletra predeterminada del perfil, o el sistema podria utilitzar alguna lletra alternativa si manquen els glifs d'aquesta lletra. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>Representació de text bidireccional</guilabel
+>: reordena els caràcters d'esquerra a dreta de manera que els textos àrabs i hebreus apareguin correctament. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>Força la direcció de línia LTR</guilabel
+>: les línies són sempre d'esquerra a dreta. Sense això, la direcció de cada línia és determinada pel primer caràcter amb direccionalitat forta. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>Substitució del mode BiDi de caràcters de taula</guilabel
+>: considera els caràcters gràfics de taula com a caràcters LTR forts. Això permet que les taules que contenen caràcters RTL es mostrin correctament, però podria provocar un ordre incorrecte si aquests caràcters s'empren en textos RTL. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>Substitució de «wcwidth»</guilabel
+> - Els caràcters problemàtics segueixen l'estàndard Unicode, en lloc de «wcwidth()» de la «glibc». Actualment només el guionet suau (Unicode 0x00AD) que té una amplada «wcwidth» d'1 i Unicode de 0 es veu afectat per aquesta opció. Generalment, aquesta opció s'ha d'inhabilitar quan s'utilitzen principalment aquests caràcters a la línia d'ordres, i habilitar quan només es mostren. </para
+></listitem>
+
+</itemizedlist>
+</para>
+</sect1>
+
+<sect1 id="visualhints">
+<title
+>Consells visuals</title>
+<para
+>A més dels consells visuals diversos descrits a <xref linkend="semantic-shell-integration"/>, el &konsole; té altres consells visuals: </para>
+
+<itemizedlist>
+<listitem
+><para
+>Una línia vertical a la columna 80 (o una altra). Això es configura a la pestanya <guilabel
+>Miscel·lània</guilabel
+> de la pàgina <guilabel
+>Aparença</guilabel
+> al diàleg <guilabel
+>Edita un perfil</guilabel
+>. </para
+></listitem>
+
+<listitem
+><para
+>Els números de línia es poden mostrar com una superposició del text del terminal. Els números de línia apareixen en vermell a l'extrem dret de cada línia. Les línies es numeren consecutivament des de la primera (superior) línia de l'historial. La visualització dels números de línia es pot configurar a la pàgina <guilabel
+>Avançat</guilabel
+> en el diàleg <guilabel
+>Edita un perfil</guilabel
+>. La circulació entre els tres modes mostrats també es pot fer mitjançant una drecera de teclat. La drecera predeterminada és <keycombo
+>&Ctrl;&Alt;<keycap
+>\</keycap
+></keycombo
+> </para
+></listitem>
+</itemizedlist>
 </sect1>
 
 </chapter>
@@ -626,7 +878,7 @@
 >Obre una pestanya nova amb el perfil predeterminat.</action>
 <note
 ><para
->El &konsole; ve amb un perfil predeterminat. Qualsevol perfil nou afegit per l'usuari serà llistat al submenú. No hi haurà submenú si només es mostra el perfil predeterminat. </para
+>El primer perfil en el submenú sempre serà «Predeterminat», el qual és el perfil integrat. Tots els altres perfils es llisten a continuació en ordre alfabètic. El perfil predeterminat especificat per l'usuari estarà en negreta. </para
 ></note>
 </para
 ></listitem
@@ -728,13 +980,13 @@
 > <guimenu
 >Fitxer</guimenu
 ><guimenuitem
->Tanca la pestanya</guimenuitem
+>Tanca la sessió</guimenuitem
 ></menuchoice>
 </term>
 <listitem
 ><para
 ><action
->Tanca la pestanya actual.</action>
+>Tanca la sessió actual.</action>
 </para
 ></listitem>
 </varlistentry>
@@ -761,17 +1013,8 @@
 ></para>
 <note
 ><para
->El &konsole; mostrarà un diàleg de confirmació si hi ha més d'una pestanya oberta. Aquest diàleg es pot desactivar fent clic a la casella de selecció <guibutton
+>El &konsole; mostrarà un diàleg de confirmació si hi ha més d'una sessió oberta o si hi ha determinats programes executant-se en qualsevol sessió. Aquest diàleg es pot desactivar fent clic a la casella de selecció <guibutton
 >No ho tornis a preguntar</guibutton
->. </para>
-<para
->Si voleu obtenir el diàleg de confirmació, suprimiu l'entrada <screen
->[Notification Messages]
-CloseAllTabs=true</screen
-> a <filename
->$<envar
->XDG_CONFIG_HOME</envar
->/konsolerc</filename
 >. </para>
 </note>
 </listitem>
@@ -1007,7 +1250,7 @@ CloseAllTabs=true</screen
 </informaltable>
 
 <para
->Referiu-vos a les pàgines del manual del sistema per a obtenir més informació sobre donar l'ordre: <userinput
+>Consulteu les pàgines del manual del sistema per a obtenir més informació sobre donar l'ordre: <userinput
 ><command
 >man</command
 > <option
@@ -1230,56 +1473,6 @@ Various search improvements
 ><shortcut
 ><keycombo action="simul"
 >&Ctrl;&Maj;<keycap
->X</keycap
-></keycombo
-></shortcut
-> <guimenu
->Visualitza</guimenu
-><guisubmenu
->Divideix la vista</guisubmenu
-><guimenuitem
->Tanca l'activa</guimenuitem
-></menuchoice>
-</term>
-<listitem
-><para
-><action
->Tanca la vista actual.</action>
-</para
-></listitem>
-</varlistentry>
-
-<varlistentry>
-<term
-><menuchoice
-><shortcut
-><keycombo action="simul"
->&Ctrl;&Maj;<keycap
->O</keycap
-></keycombo
-></shortcut
-> <guimenu
->Visualitza</guimenu
-><guisubmenu
->Divideix la vista</guisubmenu
-><guimenuitem
->Tanca les altres</guimenuitem
-></menuchoice>
-</term>
-<listitem
-><para
-><action
->Tanca totes les vistes menys l'actual.</action>
-</para
-></listitem>
-</varlistentry>
-
-<varlistentry>
-<term
-><menuchoice
-><shortcut
-><keycombo action="simul"
->&Ctrl;&Maj;<keycap
 >]</keycap
 ></keycombo
 ></shortcut
@@ -1324,6 +1517,55 @@ Various search improvements
 ></listitem>
 </varlistentry>
 
+<varlistentry>
+<term
+><menuchoice
+><shortcut
+><keycombo action="simul"
+>&Ctrl;&Maj;<keycap
+>E</keycap
+></keycombo
+></shortcut
+> <guimenu
+>Visualitza</guimenu
+><guisubmenu
+>Divideix la vista</guisubmenu
+><guimenuitem
+>Commuta la maximització de la vista actual</guimenuitem
+></menuchoice>
+</term>
+<listitem
+><para
+><action
+>Alterna la vista actual entre la mida actual i la mida màxima</action>
+</para
+></listitem>
+</varlistentry>
+
+<varlistentry>
+<term
+><menuchoice
+><shortcut
+><keycombo action="simul"
+>&Ctrl;&Maj;<keycap
+>\</keycap
+></keycombo
+></shortcut
+> <guimenu
+>Visualitza</guimenu
+><guisubmenu
+>Divideix la vista</guisubmenu
+><guimenuitem
+>Mateixa mida per a totes les vistes</guimenuitem
+></menuchoice>
+</term>
+<listitem
+><para
+><action
+>Estableix la mateixa mida per a totes les vistes</action>
+</para
+></listitem>
+</varlistentry>
 
 <varlistentry>
 <term
@@ -1373,7 +1615,7 @@ Various search improvements
 ></listitem>
 </varlistentry>
 
-<varlistentry>
+<varlistentry id="save-layout">
 <term
 ><menuchoice
 ><guimenu
@@ -1410,6 +1652,48 @@ Various search improvements
 ></menuchoice
 >.</action
 > Les disposicions predeterminades (2x2, 2x1 i 1x2) es poden carregar a través de la barra d'eines. </para
+></listitem>
+</varlistentry>
+
+<varlistentry>
+<term
+><menuchoice
+><guimenu
+>Visualitza</guimenu
+><guimenuitem
+>Monitors d'una única vegada</guimenuitem
+></menuchoice
+></term>
+<listitem
+><para
+><action
+>Els monitors següents només notifiquen una única vegada, i després es desactiven. </action>
+</para
+></listitem>
+</varlistentry>
+
+<varlistentry>
+<term
+><menuchoice
+><shortcut
+><keycombo action="simul"
+>&Ctrl;&Maj;<keycap
+>R</keycap
+></keycombo
+></shortcut
+> <guimenu
+>Visualitza</guimenu
+><guimenuitem
+>Monitor per a l'indicador</guimenuitem
+></menuchoice
+></term>
+<listitem
+><para
+><action
+>Alterna la vigilància de la pestanya actual per un indicador de l'intèrpret d'ordres.</action>
+</para
+><para
+>Quan es mostri un indicador d'intèrpret d'ordres, el &konsole; mostrarà una notificació. Aquesta opció només es mostra quan la integració semàntica està habilitada a l'intèrpret d'ordres. </para
 ></listitem>
 </varlistentry>
 
@@ -1533,13 +1817,13 @@ Various search improvements
 > <guimenu
 >Visualitza</guimenu
 ><guimenuitem
->Augmenta el tipus de lletra</guimenuitem
+>Augmenta la lletra</guimenuitem
 ></menuchoice
 ></term>
 <listitem
 ><para
 ><action
->Augmenta la mida del tipus de lletra del text.</action
+>Augmenta la mida de la lletra del text.</action
 ></para
 ></listitem>
 </varlistentry>
@@ -1556,13 +1840,13 @@ Various search improvements
 > <guimenu
 >Visualitza</guimenu
 ><guimenuitem
->Reinicia la mida del tipus de lletra</guimenuitem
+>Reinicia la mida de la lletra</guimenuitem
 ></menuchoice
 ></term>
 <listitem
 ><para
 ><action
->Reinicia la mida del tipus de lletra del text al valor del perfil predeterminat.</action
+>Reinicia la mida de la lletra del text al valor del perfil predeterminat.</action
 ></para
 ></listitem>
 </varlistentry>
@@ -1580,13 +1864,13 @@ Various search improvements
 > <guimenu
 >Visualitza</guimenu
 ><guimenuitem
->Minva el tipus de lletra</guimenuitem
+>Minva la lletra</guimenuitem
 ></menuchoice
 ></term>
 <listitem
 ><para
 ><action
->Minva la mida del tipus de lletra del text.</action
+>Minva la mida de la lletra del text.</action
 ></para
 ></listitem>
 </varlistentry>
@@ -1776,6 +2060,16 @@ Various search improvements
 </variablelist>
 </sect2>
 
+<sect2 id="plugins-menu">
+<title
+>El menú Connectors</title>
+
+<para
+>Llistarà qualsevol connector instal·lat o mostrarà «No hi ha cap connector disponible» </para>
+
+</sect2>
+
+
 <sect2 id="settings-menu">
 <title
 >El menú Arranjament</title>
@@ -1828,6 +2122,23 @@ Various search improvements
 ><para
 ><action
 >Obre un editor per a la gestió dels perfils.</action>
+</para>
+</listitem>
+</varlistentry>
+
+<varlistentry>
+<term
+><menuchoice
+><guimenu
+>Arranjament</guimenu
+> <guimenuitem
+>Esquema de color de les finestres</guimenuitem
+></menuchoice
+></term>
+<listitem
+><para
+><action
+>Canvia la &IGU; del &konsole; a l'esquema especificat</action>
 </para>
 </listitem>
 </varlistentry>
@@ -2188,7 +2499,7 @@ Various search improvements
 ></listitem>
 <listitem
 ><para
->%B : secretisme de l'indicatiu de Bourne de l'usuari ($ = usuari normal, # = superusuari)</para
+>%B : secretisme de l'indicador de Bourne de l'usuari ($ = usuari normal, # = superusuari)</para
 ></listitem>
 <listitem
 ><para
@@ -2338,15 +2649,28 @@ Various search improvements
 <varlistentry>
 <term
 ><option
->--fallback-profile</option
+>--layout</option
+> <parameter
+>fitxer</parameter
 ></term>
 <listitem
 ><para
->Empra el perfil FALLBACK intern. Aquesta opció és una drecera per a <option
->--profile</option
-> <parameter
->FALLBACK/</parameter
+><action
+>Inicia el &konsole;</action
+> emprant el <link linkend="save-layout"
+>fitxer de disposició en &JSON; desat</link
 >.</para
+></listitem>
+</varlistentry>
+
+<varlistentry>
+<term
+><option
+>--builtin-profile</option
+></term>
+<listitem
+><para
+>Usa el perfil integrat en lloc del perfil predeterminat actual.</para
 ></listitem>
 </varlistentry>
 
@@ -2638,7 +2962,7 @@ Various search improvements
 </variablelist>
 
 <para
->El &konsole; també accepta opcions genèriques de les &Qt; i dels &kf5-full;, vegeu les pàgines man de qt5options i kf5options.</para>
+>El &konsole; també accepta opcions genèriques de les &Qt; i dels Frameworks 6 de KDE, vegeu les pàgines man de qt6options i kf6options.</para>
 
 </chapter>
 
@@ -2649,7 +2973,7 @@ Various search improvements
 <para
 >El &konsole; permet nombrosos mètodes que es poden utilitzar amb &DBus;. </para>
 <para
->Hi ha dues maneres d'utilitzar la interfície de &DBus;: L'&IGU; de les &Qt; és <application
+>Hi ha dues maneres d'utilitzar la interfície de &DBus;: La &IGU; de les &Qt; és <application
 >qdbusviewer</application
 > i la línia d'ordres <application
 >qdbus</application
@@ -2823,31 +3147,19 @@ Space+Ctrl
 </para>
 
 <para
->Els noms de les tecles es defineixen en el fitxer de capçalera qnamespace.h, amb el prefix <quote
->Qt::Key_</quote
-> suprimit, per a una llista dels noms de tecla, consulteu l'<ulink url="https://doc.qt.io/qt-5/qt.html#Key-enum"
+>Els noms de les tecles es defineixen en el fitxer de capçalera qnamespace.h, amb el prefix «Qt::Key_» suprimit, per a una llista dels noms de tecla, consulteu l'<ulink url="https://doc.qt.io/qt-5/qt.html#Key-enum"
 >enumeració de Qt::Key a la documentació de les &Qt;</ulink
 >.</para>
 
 <para
->Un signe de <quote
->+</quote
-> precedint un nom de mode, voldrà dir que aquest mode està <emphasis
+>Un signe de «+» precedint un nom de mode, voldrà dir que aquest mode està <emphasis
 >establert</emphasis
->; per a una tecla modificadora, això vol dir que s'ha de prémer, mentre que per a tots els altres modes voldrà dir que aquest mode en particular està en vigor (&ead;, actiu). Per exemple, <quote
->+Ctrl</quote
-> vol dir que la combinació de tecles només funcionarà si es prem la tecla &Ctrl;.</para>
+>; per a una tecla modificadora, això vol dir que s'ha de prémer, mentre que per a tots els altres modes voldrà dir que aquest mode en particular està en vigor (&ead;, actiu). Per exemple, «+Ctrl» vol dir que la combinació de tecles només funcionarà si es prem la tecla &Ctrl;.</para>
 
 <para
->Un signe de <quote
->-</quote
-> precedint un nom de mode, voldrà dir que aquest mode es <emphasis
+>Un signe de «-» precedint un nom de mode, voldrà dir que aquest mode es <emphasis
 >reinicia</emphasis
->; bàsicament, això és tot el contrari de posar <quote
->+</quote
-> abans d'un nom de mode, de manera que per a una tecla modificadora això voldrà dir que no s'ha de prémer la tecla, mentre que per a tots els altres modes voldrà dir que aquest mode en particular està inactiu. Per exemple, <quote
->-Ctrl</quote
-> voldrà dir que la combinació de tecles només funcionarà si <emphasis
+>; bàsicament, això és tot el contrari de posar «+» abans d'un nom de mode, de manera que per a una tecla modificadora això voldrà dir que no s'ha de prémer la tecla, mentre que per a tots els altres modes voldrà dir que aquest mode en particular està inactiu. Per exemple, «-Ctrl» voldrà dir que la combinació de tecles només funcionarà si <emphasis
 >no</emphasis
 > es prem la tecla &Ctrl;.</para>
 
@@ -2875,7 +3187,7 @@ Space+Ctrl
 >AnyModifier</term>
 <listitem>
 <para
->Si aquest mode és estableix, la combinació de tecles utilitzarà qualsevol tecla modificadora (qualsevol de les tres tecles modificadores anteriors); i viceversa si es reinicia</para>
+>Si s'estableix aquest mode, la combinació de tecles utilitzarà qualsevol tecla modificadora (qualsevol de les tres tecles modificadores anteriors); i viceversa si es reinicia</para>
 </listitem>
 </varlistentry>
 
@@ -2884,9 +3196,9 @@ Space+Ctrl
 >Ansi</term>
 <listitem>
 <para
->Si aquest mode és estableix, el &konsole; enviarà seqüències d'escapament i de control ANSI</para>
+>Si s'estableix aquest mode, el &konsole; enviarà seqüències d'escapament i de control ANSI</para>
 <para
->Si es reinicia amb aquest mode, el &konsole; enviarà seqüències d'escapament i de control VT52</para>
+>Si aquest mode es reinicia, el &konsole; enviarà seqüències d'escapament i de control VT52</para>
 </listitem>
 </varlistentry>
 
@@ -2895,9 +3207,9 @@ Space+Ctrl
 >AppScreen</term>
 <listitem>
 <para
->Si aquest mode és estableix, la combinació de tecles només afectarà els programes interactius que utilitzen la memòria intermèdia d'una pantalla alternativa</para>
+>Si s'estableix aquest mode, la combinació de tecles només afectarà els programes interactius que utilitzen la memòria intermèdia d'una pantalla alternativa</para>
 <para
->Si es reinicia amb aquest mode, la combinació de tecles només afectarà la terminal quan s'utilitzi la memòria intermèdia d'una pantalla normal</para>
+>Si es reinicia aquest mode, la combinació de tecles només afectarà la terminal quan s'utilitzi la memòria intermèdia d'una pantalla normal</para>
 
 <note>
 <para
@@ -2930,15 +3242,11 @@ Space+Ctrl
 >KeyPad</term>
 <listitem>
 <para
->Si aquest mode és estableix, la combinació de tecles utilitzarà una tecla en el teclat numèric. Aquest mode és útil per a distingir entre les tecles del teclat i les tecles del teclat numèric. Per exemple, quan Bloq Núm està <emphasis
+>Si s'estableix aquest mode, la combinació de tecles utilitzarà una tecla en el teclat numèric. Aquest mode és útil per a distingir entre les tecles del teclat i les tecles del teclat numèric. Per exemple, quan Bloq Núm està <emphasis
 >actiu</emphasis
->, podeu configurar dues combinacions de tecles separades, una amb la tecla <quote
->1</quote
-> del teclat (normalment sota la tecla <keycap
+>, podeu configurar dues combinacions de tecles separades, una amb la tecla «1» del teclat (normalment sota la tecla <keycap
 >F1</keycap
->) i l'altra amb la tecla <quote
->1</quote
-> del teclat numèric. El mateix concepte s'aplica quan Bloq Núm està <emphasis
+>) i l'altra amb la tecla «1» del teclat numèric. El mateix concepte s'aplica quan Bloq Núm està <emphasis
 >desactivat</emphasis
 > per a les tecles Fi, Inici, tecles del cursor, &etc; al teclat numèric</para>
 </listitem>
@@ -2974,9 +3282,9 @@ Space+Ctrl
 >AppKeyPad</term>
 <listitem>
 <para
->Si aquest mode és estableix, la combinació de tecles només funcionarà quan el teclat numèric es trobi en el mode d'aplicació (DECKPAM)</para>
+>Si s'estableix aquest mode, la combinació de tecles només funcionarà quan el teclat numèric es trobi en el mode d'aplicació (DECKPAM)</para>
 <para
->Si aquest mode és reinicia, la combinació de tecles només funcionarà quan el teclat numèric es trobi en el mode numèric (DECKPNM)</para>
+>Si es reinicia aquest mode, la combinació de tecles només funcionarà quan el teclat numèric es trobi en el mode numèric (DECKPNM)</para>
 </listitem>
 </varlistentry>
 
@@ -2985,11 +3293,11 @@ Space+Ctrl
 >NewLine</term>
 <listitem>
 <para
->Si aquest mode és estableix, la tecla <keycap
+>Si s'estableix aquest mode, la tecla <keycap
 >Retorn</keycap
 > del teclat numèric enviarà tant el retorn de carro «\r» com els caràcters de control de línia nova «\n»</para>
 <para
->Si aquest mode és reinicia, la tecla <keycap
+>Si es reinicia aquest mode, la tecla <keycap
 >Retorn</keycap
 > només enviarà un retorn de carro «\r»</para>
 <para
@@ -3011,25 +3319,17 @@ Space+Ctrl
 <itemizedlist>
 <listitem
 ><para
->A+Shift : <quote
->A</quote
-></para
+>A+Shift : «A»</para
 ></listitem>
 <listitem
 ><para
->a : <quote
->a</quote
-></para
+>a : «a»</para
 ></listitem>
 </itemizedlist>
 <para
 >El &konsole; <emphasis
 >no</emphasis
-> acceptarà la regla amb la lletra petita <quote
->a</quote
->, haureu d'afegir un <quote
->-Shift</quote
-> a aquesta regla perquè funcioni.</para>
+> acceptarà la regla amb la lletra petita «a», haureu d'afegir un «-Shift» a aquesta regla perquè funcioni.</para>
 </sect2>
 
 <sect2 id="output-field">
@@ -3106,9 +3406,7 @@ Space+Ctrl
 >\xHH : on HH són dos dígits hexadecimals</para>
 <tip>
 <para
->Això es pot utilitzar per a enviar caràcters de control &ASCII;, &pex;, <quote
->\x00</quote
-> és el caràcter NUL</para>
+>Això es pot utilitzar per a enviar caràcters de control &ASCII;, &pex;, «\x00» és el caràcter NUL</para>
 </tip>
 </listitem>
 </itemizedlist>
@@ -3366,10 +3664,10 @@ CommonDirNames=nom1,nom2,nom3...
 
 <listitem>
 <para
->Alguns tipus de lletra no estan disponibles per a utilitzar-los en el &konsole;, encara que estiguin disponibles en altres aplicacions. Això no vol dir que hi hagi un error al &konsole;. El &konsole; requereix tipus de lletra mono-espaiades per a oferir el millor resultat visual, de manera que sols demana a les &Qt; la llista de tipus de lletra mono-espaiades.</para>
+>Algunes lletres no estan disponibles per a utilitzar-les en el &konsole;, encara que estiguin disponibles en altres aplicacions. Això no vol dir que hi hagi un error al &konsole;. El &konsole; requereix lletres mono-espaiades per a oferir el millor resultat visual, de manera que sols demana a les &Qt; la llista de lletres mono-espaiades.</para>
 
 <para
->A partir de la versió 16.08 (agost de 2016), el &konsole; es pot configurar per a permetre seleccionar qualsevol tipus de lletra amb l'advertiment que la visualització pot no ser correcta.</para>
+>A partir de la versió 16.08 (agost de 2016), el &konsole; es pot configurar per a permetre seleccionar qualsevol lletra amb l'advertiment que la visualització pot no ser correcta.</para>
 </listitem>
 
 <listitem

@@ -88,7 +88,9 @@
 ><year
 >2018</year
 ><year
->2020</year>
+>2020</year
+><year
+>2021</year>
 <holder
 >&Kurt.Hindenburg;</holder>
 </copyright>
@@ -104,9 +106,9 @@
 >&FDLNotice;</legalnotice>
 
 <date
->25 квітня 2021 року</date>
+>23 квітня 2024 року</date>
 <releaseinfo
->Програми 21.08</releaseinfo>
+>KDE Gear 24.05</releaseinfo>
 
 <abstract
 ><para
@@ -186,6 +188,60 @@
 >, щоб відкрити це вікно). </para>
 
 </sect1>
+
+<sect1 id="selection">
+<title
+>Режим вибору</title>
+<para
+>У &konsole; передбачено режим позначення тексту за допомогою клавіатури. У цьому режимі можна гортати і позначати текст без використання вказівника миші.</para>
+
+<para
+>Увійти або вийти з цього режиму можна за допомогою натискання комбінації клавіш (типово, <keycombo action="simul"
+>&Ctrl;&Shift;<keycap
+>D</keycap
+></keycombo
+>). </para>
+
+<para
+><keycap
+>Esc</keycap
+> також призводить до виходу з режиму позначення за допомогою клавіатури. </para>
+
+<para
+>Пересування курсора: клавіші зі стрілками, <keycap
+>PageUp</keycap
+>, <keycap
+>PageDown</keycap
+>, <keycap
+>Home</keycap
+>, <keycap
+>End</keycap
+>. </para>
+
+<para
+>Пересування курсора у стилі <application
+>vi</application
+>: h,j,k,l для пересування на один символ, <keycap
+>Ctrl</keycap
+>+b,f,u,d для пересування на сторінку вгору або вниз чи на пів сторінки вгору або вниз.</para>
+
+<para
+>Позначати текст можна за допомогою одночасного натискання <keycap
+>Ctrl</keycap
+> або <keycap
+>Shift</keycap
+> і клавіш зі стрілками або за допомогою натискання <keycap
+>V</keycap
+>, щоб розпочати позначення, пересування курсора і натискання <keycap
+>V</keycap
+> знову, щоб завершити позначення. Комбінація <keycombo
+>&Shift;<keycap
+>V</keycap
+></keycombo
+> позначає цілі рядки, замість символів. </para>
+
+</sect1>
+
 
 <sect1 id="profiles">
 <title
@@ -278,17 +334,6 @@
 
 </orderedlist>
 </para>
-
-<para
->Пункти з назвами всіх профілів, для яких позначено пункт <guilabel
->Показ у меню</guilabel
->, буде показано у меню <menuchoice
-><guimenu
->Файл</guimenu
-><guisubmenu
->Нова вкладка</guisubmenu
-></menuchoice
->. Відповідного підменю не буде показано, якщо позначено пункт показу лише для типового профілю. </para>
 
 </sect1>
 
@@ -569,6 +614,213 @@
 
 </sect1>
 
+<sect1 id="semantic-shell-integration">
+<title
+>Інтеграція семантичної оболонки</title>
+
+<para
+>Програма-оболонка, яку запущено у Konsole може видавати керівні послідовності, які ділять показаний текст на три типи: запит оболонки, введені користувачем дані і дані, які виведено командою. Використання цієї семантичної інформації надає змогу реалізувати різноманітні удосконалення у Konsole. <itemizedlist>
+<listitem
+><para
+><keycombo action="simul"
+>&Ctrl;&Shift;<keycap
+>PgUp</keycap
+></keycombo
+> і <keycombo action="simul"
+>&Ctrl;&Shift;<keycap
+>PgDown</keycap
+></keycombo
+> гортають вгору або вниз до попереднього або наступного запиту щодо команди.</para
+></listitem>
+<listitem
+><para
+>Візуальні підказки:</para>
+<itemizedlist>
+<listitem
+><para
+>Над кожним запитом буде показано лінію, кольори запиту є менш інтенсивними, а колір виведених даних — більш. </para
+></listitem>
+<listitem
+><para
+>Ліворуч від позиції введення та виведення команд, виконання яких завершилося помилкою, буде показано червону смужку. </para
+></listitem>
+<listitem
+><para
+>Буде показано червоне тло для рядків введення та виведення команд, виконання яких призвело до помилки. </para
+></listitem>
+<listitem
+><para
+>Для рядків введення та виведення інших команд ліворуч буде показано сіру смужку. </para
+></listitem>
+<listitem
+><para
+>Для рядків введення та виведення інших команд буде використано сіре тло. </para
+></listitem>
+</itemizedlist>
+<para
+>Усе це підсвічування можна налаштувати так, щоб програма ніколи його не показувала, показувала його завжди або показувала, лише якщо показано підказки щодо адрес. Пункти налаштувань можна знайти на вкладці <guilabel
+>Семантична інтеграція</guilabel
+> сторінки <guilabel
+>Загальне</guilabel
+> вікна налаштовування профілю. </para
+></listitem>
+
+<listitem
+><para
+>Пунктами контекстного меню <guimenuitem
+>Копіювати введене користувачем</guimenuitem
+>, <guimenuitem
+>Копіювати виведення команди</guimenuitem
+> та <guimenuitem
+>Копіювати без рядка запиту</guimenuitem
+> можна скористатися для фільтрування позначеного при копіюванні до буфера обміну даними. </para
+></listitem>
+<listitem
+><para
+>Якщо нічого не позначено, дія з копіювання до буфера обміну даними копіюватиме поточний рядок введених даних, якщо він не є порожнім, або останні виведені дані, якщо нічого не було введено. </para
+></listitem>
+<listitem
+><para
+>Натискання клавіш «стрілка вгору» і «стрілка вниз» при редагуванні довгих вхідних даних переводитиме курсор на рядок вище або нижче шляхом надсилання відповідної кількості подій натискання клавіш зі стрілкою ліворуч або праворуч до командної оболонки. Таку поведінку можна налаштувати у параметрах профілю.</para
+></listitem>
+<listitem
+><para
+>Клацання кнопкою миші, коли вказівник перебуває у рядку введення тексту, призведе до пересування курсора у позицію клацання. Цю поведінку можна налаштувати у параметрах профілю.</para
+></listitem>
+<listitem
+><para
+>Натискання клавіші &Ctrl; під час потрійного клацання кнопкою миші на виведених командою даних позначає усі виведені командою дані.</para
+></listitem>
+</itemizedlist>
+</para>
+
+<para
+>Семантичну інтеграцію до оболонки слід окремо налаштовувати в оболонці. У bash натискання комбінації клавіш <keycombo
+>&Ctrl;&Alt;<keycap
+>]</keycap
+></keycombo
+> вставить потрібні команди. Щоб дізнатися більше про те, як налаштувати fish, zsh, python тощо, зверніться до документації з відповідних програм. </para>
+
+</sect1>
+
+
+<sect1 id="complex-text-rendering">
+<title
+>Складне компонування тексту</title>
+
+<para
+>На вкладці <guilabel
+>Складне компонування тексту</guilabel
+> сторінки <guilabel
+>Вигляд</guilabel
+> вікна <guilabel
+>Змінити профіль</guilabel
+> наведено пункти, які керують обробкою тексту. </para>
+
+<para>
+<itemizedlist>
+<listitem
+><para
+><guilabel
+>Режим слів</guilabel
+> — у цьому режимі (деякі) рядки буде виведено на екран цілком, замість виведення посимвольно. Це надає змогу Qt обробляти текст належним ичном, коли форма символів залежить від символів перед символом або після нього. Посимвольне виведення таких рядків може призвести до неправильного розташовування деяких символів. </para
+><para
+>Пробіли завжди розривають рядки, тому вони завжди потрапляють на належні позиції. Цей пункт надає змогу уникнути ситуацій, коли символи перебуватимуть надто далеко від правильних позицій. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>Використовувати ті самі атрибути для усього слова</guilabel
+> — якщо позначено цей пункт, слова буде оброблено із одним атрибутом (кольором тексту, вагою, нахилом тощо). Якщо атрибут зміниться посередині слова, він набуде чинності лише після кінця слова. Якщо пункт не позначено, при зміні атрибута буде розпочато нове слово. Це призведе до того, що символи змінюватимуть форму і позицію при пересуванні курсора або позначенні тексту. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>Символи ASCII</guilabel
+> — групувати символи ASCII у слова як описано вище. Найпомітнішим результатом застосування цього пункту є те, що його позначення призводить до того, що буде показано програмні лігатури (для шрифтів, де передбачено їхню підтримку). Наприклад, рядок &lt;= може бути показано як ⩽. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>Символи брахмічних писемностей</guilabel
+> — групувати брахмічні символи, як це описано вище. Якщо цей пункт не буде позначено, (залежно від шрифту) деякі слова може бути не з'єднано належним чином. Якщо пункт позначено, може бути порушено позиціювання брахмічні символи. Наприклад, третій символ у другому рядку може не бути показано безпосередньо під третім символом у першому рядку. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>Шрифт емодзі</guilabel
+> — за допомогою цього пункту можна вказати шрифт, який буде використано для символів емодзі Unicode. Якщо шрифт не встановлено, буде використано типовий шрифт профілю або якийсь резервний шрифт, якщо гліфів немає в основному шрифті. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>Показ тексту у двох напрямках</guilabel
+> — переупорядкувати символи із записом справа ліворуч, щоб тексти арабською і івритом виглядали належним чином. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>примусовий напрямок зліва праворуч</guilabel
+> — рядки завжди буде показано зліва праворуч. Без позначення цього пункту напрямок для кожного рядка визначається за першим символом із жорсткою прив'язкою. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>Перевизначення режиму табличних символів BiDi</guilabel
+> — вважати графічні символи таблиць як символи запису зліва праворуч. Це надає змогу правильно показувати таблиці, що містять символи писемностей зліва праворуч, але може спричинити помилкове упорядковування, якщо такі символи використовують у текстах із записом справа ліворуч. </para
+></listitem>
+
+<listitem
+><para
+><guilabel
+>Перевизначити wcwidth</guilabel
+> — використати для обробки проблематичних символів стандарт Unicode, а не wcwidth() glibc. У поточній версії цей пункт стосується лише м'якого переносу (Unicode 0x00AD), який має wcwidth 1 і ширину Unicode. Загалом, не варто позначати цей пункт, якщо у командному рядку використовують ці символи, і варто його позначити, якщо ці символи лише показують. </para
+></listitem>
+
+</itemizedlist>
+</para>
+</sect1>
+
+<sect1 id="visualhints">
+<title
+>Візуальні підказки</title>
+<para
+>Окрім описаних у розділі <xref linkend="semantic-shell-integration"/> візуальних підказок, у &konsole; передбачено додаткові візуальні підказки: </para>
+
+<itemizedlist>
+<listitem
+><para
+>Вертикальна лінія на позиції 80 (або іншій позиції). Налаштувати показ можна на вкладці <guilabel
+>Інше</guilabel
+> сторінки <guilabel
+>Вигляд</guilabel
+> вікна <guilabel
+>Змінити профіль</guilabel
+>. </para
+></listitem>
+
+<listitem
+><para
+>Програма може показувати накладку з номерами рядків для тексту у терміналі. Номери рядків буде показано червоним кольором праворуч від кожного рядка. Нумерація виконуватиметься послідовно від першого (верхнього) рядка у буфері гортання. Показ номерів рядків можна налаштувати на сторінці <guilabel
+>Додатково</guilabel
+> вікна <guilabel
+>Змінити профіль</guilabel
+>. Циклічний перехід трьома режимами показу можна здійснювати за допомогою клавіатурного скорочення. Типовим клавіатурним скороченням є <keycombo
+>&Ctrl;&Alt;<keycap
+>\</keycap
+></keycombo
+> </para
+></listitem>
+</itemizedlist>
+</sect1>
+
 </chapter>
 
 <chapter id="commandreference">
@@ -640,7 +892,7 @@
 >Відкриває нову вкладку з типовим профілем</action>
 <note
 ><para
->&konsole; встановлюється з типовим профілем. Всі створені користувачем профілі буде показано у підменю. Підменю не буде показано, якщо у списку буде лише типовий профіль. </para
+>Першим профілем у підменю завжди буде «Типовий», тобто вбудований профіль. Усі інші профілі стоятимуть у списку нижче, упорядковані за абеткою. Вказаний користувачем типовий профіль буде позначено напівжирним шрифтом. </para
 ></note>
 </para
 ></listitem
@@ -742,13 +994,13 @@
 > <guimenu
 >Файл</guimenu
 > <guimenuitem
->Закрити вкладку</guimenuitem
+>Закрити сеанс</guimenuitem
 ></menuchoice>
 </term>
 <listitem
 ><para
 ><action
->Закриває поточну вкладку</action>
+>Завершує поточний сеанс</action>
 </para
 ></listitem>
 </varlistentry>
@@ -775,17 +1027,8 @@
 ></para>
 <note
 ><para
->&konsole; відкриє діалогове вікно підтвердження виходу, якщо відкрито декілька вкладок. Показ цього вікна можна вимкнути позначенням пункту <guibutton
+>&konsole; відкриє діалогове вікно підтвердження виходу, якщо відкрито декілька сеансів або якщо певні програми працюють у якомусь із сеансів. Показ таких вікон можна вимкнути позначенням пункту <guibutton
 >Більше не питати</guibutton
->. </para>
-<para
->Якщо ви хочете повернути діалогове вікно підтвердження, вам слід вилучити рядки <screen
->[Notification Messages]
-CloseAllTabs=true</screen
-> з файла <filename
->$<envar
->XDG_CONFIG_HOME</envar
->/konsolerc</filename
 >. </para>
 </note>
 </listitem>
@@ -1244,56 +1487,6 @@ Various search improvements
 ><shortcut
 ><keycombo action="simul"
 >&Ctrl;&Shift;<keycap
->X</keycap
-></keycombo
-></shortcut
-> <guimenu
->Перегляд</guimenu
-> <guisubmenu
->Розділений перегляд</guisubmenu
-> <guimenuitem
->Закрити активний</guimenuitem
-></menuchoice>
-</term>
-<listitem
-><para
-><action
->Закриває поточний перегляд</action>
-</para
-></listitem>
-</varlistentry>
-
-<varlistentry>
-<term
-><menuchoice
-><shortcut
-><keycombo action="simul"
->&Ctrl;&Shift;<keycap
->O</keycap
-></keycombo
-></shortcut
-> <guimenu
->Перегляд</guimenu
-> <guisubmenu
->Розділений перегляд</guisubmenu
-> <guimenuitem
->Закрити інші</guimenuitem
-></menuchoice>
-</term>
-<listitem
-><para
-><action
->Закриває всі перегляди, окрім поточного</action>
-</para
-></listitem>
-</varlistentry>
-
-<varlistentry>
-<term
-><menuchoice
-><shortcut
-><keycombo action="simul"
->&Ctrl;&Shift;<keycap
 >]</keycap
 ></keycombo
 ></shortcut
@@ -1338,6 +1531,55 @@ Various search improvements
 ></listitem>
 </varlistentry>
 
+<varlistentry>
+<term
+><menuchoice
+><shortcut
+><keycombo action="simul"
+>&Ctrl;&Shift;<keycap
+>E</keycap
+></keycombo
+></shortcut
+> <guimenu
+>Перегляд</guimenu
+> <guisubmenu
+>Розділений перегляд</guisubmenu
+> <guimenuitem
+>Перемкнути максимізацію поточної панелі</guimenuitem
+></menuchoice>
+</term>
+<listitem
+><para
+><action
+>Перемикає поточну панель перегляду між поточним розміром та максимізованим</action>
+</para
+></listitem>
+</varlistentry>
+
+<varlistentry>
+<term
+><menuchoice
+><shortcut
+><keycombo action="simul"
+>&Ctrl;&Shift;<keycap
+>\</keycap
+></keycombo
+></shortcut
+> <guimenu
+>Перегляд</guimenu
+> <guisubmenu
+>Розділений перегляд</guisubmenu
+> <guimenuitem
+>Однаковий розмір усіх панелей</guimenuitem
+></menuchoice>
+</term>
+<listitem
+><para
+><action
+>Встановити однаковий розмір для усіх панелей перегляду</action>
+</para
+></listitem>
+</varlistentry>
 
 <varlistentry>
 <term
@@ -1387,7 +1629,7 @@ Various search improvements
 ></listitem>
 </varlistentry>
 
-<varlistentry>
+<varlistentry id="save-layout">
 <term
 ><menuchoice
 ><guimenu
@@ -1424,6 +1666,48 @@ Various search improvements
 ></menuchoice
 >.</action
 > Типові компонування (2x2, 2x1 і 1x2) можна завантажити за допомогою панелі інструментів. </para
+></listitem>
+</varlistentry>
+
+<varlistentry>
+<term
+><menuchoice
+><guimenu
+>Перегляд</guimenu
+> <guimenuitem
+>Одноразові спостереження</guimenuitem
+></menuchoice
+></term>
+<listitem
+><para
+><action
+>Вказані нижче засоби спостереження надсилатимуть сповіщення лише один раз, а потім вимикаються. </action>
+</para
+></listitem>
+</varlistentry>
+
+<varlistentry>
+<term
+><menuchoice
+><shortcut
+><keycombo action="simul"
+>&Ctrl;&Shift;<keycap
+>R</keycap
+></keycombo
+></shortcut
+> <guimenu
+>Перегляд</guimenu
+><guimenuitem
+>Спостерігати за запитом</guimenuitem
+></menuchoice
+></term>
+<listitem
+><para
+><action
+>Вмикає або вимикає спостереження за запитами командної оболонки.</action>
+</para
+><para
+>Коли оболонка надсилатиме запит щодо реакції користувача, &konsole; показуватиме сповіщення. Цей пункт буде показано, лише якщо у командній оболонці буде увімкнено семантичну інтеграцію. </para
 ></listitem>
 </varlistentry>
 
@@ -1794,6 +2078,16 @@ Various search improvements
 </variablelist>
 </sect2>
 
+<sect2 id="plugins-menu">
+<title
+>Меню «Додатки»</title>
+
+<para
+>Буде показано список усіх встановлених додатків або повідомлення «Немає доступних додатків» </para>
+
+</sect2>
+
+
 <sect2 id="settings-menu">
 <title
 >Меню «Параметри»</title>
@@ -1846,6 +2140,23 @@ Various search improvements
 ><para
 ><action
 >Відкриває редактор для керування профілями</action>
+</para>
+</listitem>
+</varlistentry>
+
+<varlistentry>
+<term
+><menuchoice
+><guimenu
+>Параметри</guimenu
+> <guimenuitem
+>Схема кольорів вікна</guimenuitem
+></menuchoice
+></term>
+<listitem
+><para
+><action
+>Змінити в інтерфейсі користувача &konsole; схему кольорів на вказану</action>
 </para>
 </listitem>
 </varlistentry>
@@ -2360,15 +2671,28 @@ Various search improvements
 <varlistentry>
 <term
 ><option
->--fallback-profile</option
+>--layout</option
+> <parameter
+>файл</parameter
 ></term>
 <listitem
 ><para
->Використовувати вбудований профіль FALLBACK. Цей параметр є скороченням для параметра <option
->--profile</option
-> <parameter
->FALLBACK/</parameter
+><action
+>Запустити &konsole;</action
+> з використанням <link linkend="save-layout"
+>збереженого файла компонування &JSON;</link
 >.</para
+></listitem>
+</varlistentry>
+
+<varlistentry>
+<term
+><option
+>--builtin-profile</option
+></term>
+<listitem
+><para
+>Використати вбудований профіль замість поточного типового профілю.</para
 ></listitem>
 </varlistentry>
 
@@ -2660,7 +2984,7 @@ Various search improvements
 </variablelist>
 
 <para
->Крім того, для &konsole; можна вказувати загальні параметри &Qt; та &kf5-full;. Докладніший опис можна знайти на сторінках довідки (man) qt5options і kf5options.</para>
+>Крім того, &konsole; можна передавати загальні параметри &Qt; і KDE Frameworks 6, див. сторінки підручника для qt6options і kf6options.</para>
 
 </chapter>
 

@@ -17,7 +17,17 @@ void NullProcessInfo::readProcessInfo(int /*pid*/)
 {
 }
 
+bool NullProcessInfo::readProcessName(int /*pid*/)
+{
+    return false;
+}
+
 bool NullProcessInfo::readCurrentDir(int /*pid*/)
+{
+    return false;
+}
+
+bool NullProcessInfo::readArguments(int /*pid*/)
 {
     return false;
 }

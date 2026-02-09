@@ -8,12 +8,13 @@
 #ifndef FILTER_CHAIN
 #define FILTER_CHAIN
 
-#include <QString>
 #include <QList>
-#include <QSharedPointer>
 #include <QRegion>
+#include <QSharedPointer>
+#include <QString>
 
 #include "HotSpot.h"
+#include "konsoleprivate_export.h"
 
 class QLeaveEvent;
 class QPainter;
@@ -41,7 +42,7 @@ class TerminalDisplay;
  * The hotSpots() method return all of the hotspots in the text and on
  * a given line respectively.
  */
-class FilterChain
+class KONSOLEPRIVATE_EXPORT FilterChain
 {
 public:
     explicit FilterChain(TerminalDisplay *terminalDisplay);
@@ -86,15 +87,20 @@ public:
 
     void setReverseUrlHints(bool value);
     void setUrlHintsModifiers(Qt::KeyboardModifiers value);
+    bool showUrlHint() const
+    {
+        return _showUrlHint;
+    }
+
 protected:
     QList<Filter *> _filters;
     TerminalDisplay *_terminalDisplay;
     QSharedPointer<HotSpot> _hotSpotUnderMouse;
 
     /* TODO: this should be profile related, not here. but
-    * currently this removes a bit of code from TerminalDisplay,
-    * so it's a good compromise
-    * */
+     * currently this removes a bit of code from TerminalDisplay,
+     * so it's a good compromise
+     * */
     bool _showUrlHint;
     bool _reverseUrlHints;
     Qt::KeyboardModifiers _urlHintsModifiers;

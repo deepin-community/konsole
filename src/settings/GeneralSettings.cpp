@@ -11,13 +11,12 @@
 
 using namespace Konsole;
 
-GeneralSettings::GeneralSettings(QWidget* aParent) : QWidget(aParent)
+GeneralSettings::GeneralSettings(QWidget *aParent)
+    : QWidget(aParent)
 {
     setupUi(this);
 
     connect(enableAllMessagesButton, &QPushButton::clicked, this, &Konsole::GeneralSettings::slotEnableAllMessages);
-
-    kcfg_ShowTerminalSizeHint->setVisible(false);
 }
 
 GeneralSettings::~GeneralSettings() = default;
@@ -27,3 +26,4 @@ void GeneralSettings::slotEnableAllMessages()
     KMessageBox::enableAllMessages();
 }
 
+#include "moc_GeneralSettings.cpp"

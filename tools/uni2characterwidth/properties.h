@@ -6,6 +6,8 @@
     SPDX-License-Identifier: GPL-2.0-or-later
 */
 
+/* clang-format off */
+
 #ifndef CATEGORY_PROPERTY_VALUE
 #define CATEGORY_PROPERTY_VALUE(val, sym, intVal)
 #endif

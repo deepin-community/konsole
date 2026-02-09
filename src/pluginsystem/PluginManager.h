@@ -10,26 +10,26 @@
 
 #include <QObject>
 
-#include <QList>
-
+#include "konsoleapp_export.h"
 #include <memory>
-#include "konsole_export.h"
 
-namespace Konsole {
+namespace Konsole
+{
 class IKonsolePlugin;
 class MainWindow;
 
 struct PluginManagerPrivate;
 
-class KONSOLE_EXPORT PluginManager : public QObject {
+class KONSOLEAPP_EXPORT PluginManager : public QObject
+{
     Q_OBJECT
 public:
     PluginManager();
-    ~PluginManager();
+    ~PluginManager() override;
     void loadAllPlugins();
-    void registerMainWindow(Konsole::MainWindow* window);
+    void registerMainWindow(Konsole::MainWindow *window);
 
-    std::vector<IKonsolePlugin*> plugins() const;
+    std::vector<IKonsolePlugin *> plugins() const;
 
 private:
     std::unique_ptr<PluginManagerPrivate> d;

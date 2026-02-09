@@ -19,8 +19,8 @@
 class KActionCollection;
 class KConfigGroup;
 
-namespace Konsole {
-
+namespace Konsole
+{
 class ColorScheme;
 class Profile;
 class Session;
@@ -108,24 +108,24 @@ public:
          */
         TabbedNavigation,
         /** The container has no navigation widget. */
-        NoNavigation
+        NoNavigation,
     };
 
     /**
      * Describes the options for showing or hiding the container's navigation widget.
-    */
+     */
     enum NavigationVisibility {
-        NavigationNotSet,       // Don't rely on this information, Only use the settings.
+        NavigationNotSet, // Don't rely on this information, Only use the settings.
         AlwaysShowNavigation,
         ShowNavigationAsNeeded,
-        AlwaysHideNavigation
+        AlwaysHideNavigation,
     };
 
     /**
-      * Sets the visibility of the view container's navigation widget.
-      * The ViewContainer subclass is responsible for ensuring that this
-      * setting is respected as views are dded or removed from the container
-      */
+     * Sets the visibility of the view container's navigation widget.
+     * The ViewContainer subclass is responsible for ensuring that this
+     * setting is respected as views are dded or removed from the container
+     */
     void setNavigationVisibility(NavigationVisibility navigationVisibility);
 
     /** Returns the current mode for controlling the visibility of the
@@ -174,17 +174,17 @@ public:
     static bool profileHasBlurEnabled(const QExplicitlySharedDataPointer<Profile> &profile);
 
     /** returns the active tab from the view
-    */
+     */
     TabbedViewContainer *activeContainer();
     TerminalDisplay *createView(Session *session);
     void attachView(TerminalDisplay *terminal, Session *session);
 
-    static const ColorScheme *colorSchemeForProfile(const QExplicitlySharedDataPointer<Profile> &profile);
+    static std::shared_ptr<const ColorScheme> colorSchemeForProfile(const QExplicitlySharedDataPointer<Profile> &profile);
     /** Reorder the terminal display history list */
     void updateTerminalDisplayHistory(TerminalDisplay *terminalDisplay = nullptr, bool remove = false);
 
-    QHash<TerminalDisplay*, Session*> forgetAll(ViewSplitter* splitter);
-    Session* forgetTerminal(TerminalDisplay* terminal);
+    QHash<TerminalDisplay *, Session *> forgetAll(ViewSplitter *splitter);
+    Session *forgetTerminal(TerminalDisplay *terminal);
 
     /**
      * Creates and returns new session
@@ -192,14 +192,14 @@ public:
      * The session has specified @p profile, working @p directory
      * and configured environment.
      */
-    Session* createSession(const QExplicitlySharedDataPointer<Profile> &profile, const QString &directory = QString());
+    Session *createSession(const QExplicitlySharedDataPointer<Profile> &profile, const QString &directory = QString());
 
 Q_SIGNALS:
     /** Emitted when the last view is removed from the view manager */
     void empty();
 
     /** Emitted when a session is detached from a view owned by this ViewManager */
-    void terminalsDetached(ViewSplitter *splitter, QHash<TerminalDisplay*, Session*> sessionsMap);
+    void terminalsDetached(ViewSplitter *splitter, QHash<TerminalDisplay *, Session *> sessionsMap);
 
     /**
      * Emitted when the active view changes.
@@ -234,6 +234,8 @@ Q_SIGNALS:
     /** Requests creation of a new view, with the selected profile. */
     void newViewWithProfileRequest(const QExplicitlySharedDataPointer<Profile> &profile);
 
+    void activationRequest(const QString &xdgActivationToken);
+
 public Q_SLOTS:
     /** DBus slot that returns the number of sessions in the current view. */
     Q_SCRIPTABLE int sessionCount();
@@ -257,8 +259,8 @@ public Q_SLOTS:
     Q_SCRIPTABLE void setCurrentSession(int sessionId);
 
     /** DBus slot that creates a new session in the current view with the associated
-      * default profile and the default working directory
-      */
+     * default profile and the default working directory
+     */
     Q_SCRIPTABLE int newSession();
 
     /** DBus slot that creates a new session in the current view.
@@ -293,15 +295,15 @@ public Q_SLOTS:
     Q_SCRIPTABLE void prevSession();
 
     /** DBus slot that switches the current session (as returned by
-      * currentSession()) with the left (or previous) one in the
-      * navigation tab.
-      */
+     * currentSession()) with the left (or previous) one in the
+     * navigation tab.
+     */
     Q_SCRIPTABLE void moveSessionLeft();
 
     /** DBus slot that Switches the current session (as returned by
-      * currentSession()) with the right (or next) one in the navigation
-      * tab.
-      */
+     * currentSession()) with the right (or next) one in the navigation
+     * tab.
+     */
     Q_SCRIPTABLE void moveSessionRight();
 
     /** DBus slot that sets ALL tabs' width to match their text */
@@ -312,12 +314,76 @@ public Q_SLOTS:
     Q_SCRIPTABLE void loadLayoutFile();
     Q_SCRIPTABLE void loadLayout(QString File);
 
+    /** DBus slot that returns a description of the layout hierarchy
+     * in each tab.
+     *
+     * A ViewSplitter is described by its id enclosed in round brackets,
+     * followed by square (horizontal split) or curly (vertical split)
+     * brackets. Format: (%id)[...] OR (%id){...}
+     *
+     * A TerminalDisplay is simply described by its id.
+     *
+     * The child widgets of a ViewSplitter are described in the square or
+     * curly brackets using their ids and are separated by '|'. The
+     * order which they are described in is top to bottom for vertical
+     * split or left to right for horizontal split.
+     */
+    Q_SCRIPTABLE QStringList viewHierarchy();
+
+    /** DBus slot that returns the sizes of the direct child widgets as
+     * percentages of the size of the ViewSplitter in the form of a
+     * list. Will return an empty list if a splitter with id splitterId
+     * cannot be found.
+     */
+    Q_SCRIPTABLE QList<double> getSplitProportions(int splitterId);
+
+    /** DBus slot that splits an existing view in the current tab **/
+    Q_SCRIPTABLE bool createSplit(int viewId, bool horizontalSplit);
+
+    /** DBus slot that creates a splitter containing a series of
+     * existing widgets and inserts it at an index in an existing splitter.
+     *
+     * Each element in widgetInfos is QString of format "x-y", describing
+     * each moved widget. Regarding the to-be-created splitter, the first
+     * QString will represent the leftmost widget (horizontal split)
+     * or the topmost widget (vertical split). x is either 's'
+     * for a ViewSplitter or 'v' for a TerminalDisplay. y is the id of
+     * the widget.
+     */
+    Q_SCRIPTABLE bool createSplitWithExisting(int targetSplitterId, QStringList widgetInfos, int idx, bool horizontalSplit);
+
+    /** DBus slot that focuses a view. **/
+    Q_SCRIPTABLE bool setCurrentView(int viewId);
+
+    /** DBus slot that allows setting of the relative sizes of widgets
+     * in a splitter by specifying their percentages.
+     */
+    /* NOTE: not all ways of calling dbus can handle "ad" QList<double>
+        Does not work AFAIK: qdbus6, qdbusviewer6, busctl
+        Works: dbus-send, gdbus
+         Example:
+            dbus-send --session --print-reply=literal --type=method_call --dest=org.kde.konsole-16710 /Windows/1   org.kde.konsole.Window.resizeSplits int32:0 array:double:40.0,60.0
+            gdbus call --session --dest org.kde.konsole-16710  --object-path /Windows/1 --method org.kde.konsole.Window.resizeSplits 0 "[10.5, 89.5]"
+    */
+    Q_SCRIPTABLE bool resizeSplits(int splitterId, QList<double> percentages);
+
+    /** DBus slot that moves a splitter to a different position under a specified splitter**/
+    Q_SCRIPTABLE bool moveSplitter(int splitterId, int targetSplitterId, int idx);
+
+    /** DBus slot that move a view to a different position under a specified splitter**/
+    Q_SCRIPTABLE bool moveView(int viewId, int targetSplitterId, int idx);
+
 private Q_SLOTS:
     // called when the "Split View Left/Right" menu item is selected
     void splitLeftRight();
     void splitTopBottom();
+    void splitAuto(bool fromNextTab = false);
+    void splitLeftRightNextTab();
+    void splitTopBottomNextTab();
+    void splitAutoNextTab();
     void expandActiveContainer();
     void shrinkActiveContainer();
+    void equalSizeAllContainers();
 
     // called when the "Detach View" menu item is selected
     void detachActiveView();
@@ -325,14 +391,14 @@ private Q_SLOTS:
 
     // called when a session terminates - the view manager will delete any
     // views associated with the session
-    void sessionFinished();
+    void sessionFinished(Session *session);
     // called when one view has been destroyed
     void viewDestroyed(QWidget *view);
 
     // controller detects when an associated view is given the focus
     // and emits a signal.  ViewManager listens for that signal
     // and then plugs the action into the UI
-    //void viewFocused( SessionController* controller );
+    // void viewFocused( SessionController* controller );
 
     // called when the active view in a ViewContainer changes, so
     // that we can plug the appropriate actions into the UI
@@ -386,11 +452,28 @@ private Q_SLOTS:
     // called when a SessionController gains focus
     void controllerChanged(SessionController *controller);
 
+    /**
+     * Disconnect this ViewManager and MainWindow from @p controller
+     * and its associated view/session pair such as after a split-view
+     * has been drag-and-dropped to a new window.
+     */
+    void forgetController(SessionController *controller);
+
     /* Detaches the tab at index tabIdx */
     void detachTab(int tabIdx);
 
+    void semanticSetupBash();
+
+    void toggleSemanticHints();
+
+    void toggleLineNumbers();
+
 private:
     Q_DISABLE_COPY(ViewManager)
+
+    TerminalDisplay *findTerminalDisplay(int viewId);
+
+    void setCurrentView(TerminalDisplay *view);
 
     void createView(Session *session, TabbedViewContainer *container, int index);
 
@@ -398,23 +481,20 @@ private:
 
     // takes a view from a view container owned by a different manager and places it in
     // newContainer owned by this manager
-    void takeView(ViewManager *otherManager, TabbedViewContainer *otherContainer,
-                  TabbedViewContainer *newContainer, TerminalDisplay *view);
-    void splitView(Qt::Orientation orientation);
+    void takeView(ViewManager *otherManager, TabbedViewContainer *otherContainer, TabbedViewContainer *newContainer, TerminalDisplay *view);
+    void splitView(Qt::Orientation orientation, bool fromNextTab = false);
 
     // creates a new container which can hold terminal displays
     TabbedViewContainer *createContainer();
 
     // creates a new terminal display
-    // the 'session' is used so that the terminal display's random seed
-    // can be set to something which depends uniquely on that session
-    TerminalDisplay *createTerminalDisplay(Session *session = nullptr);
+    TerminalDisplay *createTerminalDisplay();
 
     // creates a new controller for a session/display pair which provides the menu
     // actions associated with that view, and exposes basic information
     // about the session ( such as title and associated icon ) to the display.
     SessionController *createController(Session *session, TerminalDisplay *view);
-    void removeController(SessionController* controller);
+    void removeController(SessionController *controller);
 
     // Activates a different terminal when the TerminalDisplay
     // closes or is detached and another one should be focused.
@@ -446,7 +526,6 @@ private:
     // containers open
     QList<QAction *> _multiTabOnlyActions;
     QList<QAction *> _multiSplitterOnlyActions;
-
 };
 }
 

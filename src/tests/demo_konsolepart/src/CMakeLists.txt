@@ -6,11 +6,11 @@ set(demo_konsolepart_SRCS
 add_executable(demo_konsolepart ${demo_konsolepart_SRCS})
 
 target_link_libraries(demo_konsolepart
-    KF5::CoreAddons
-    KF5::I18n
-    KF5::Parts
-    KF5::Pty
-    Qt5::Widgets
-    KF5::XmlGui
-    KF5::WindowSystem
+    KF6::CoreAddons
+    KF6::I18n
+    KF6::Parts
+    KF6::Service
+    Qt::Widgets
+    KF6::XmlGui
+    KF6::WindowSystem
 )

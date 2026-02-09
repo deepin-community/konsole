@@ -12,15 +12,13 @@
 // Konsole
 
 // Qt
-#include <QHash>
-#include <QVariant>
 #include <QRegularExpression>
 
 using namespace Konsole;
 
-QHash<Profile::Property, QVariant> ProfileCommandParser::parse(const QString& input)
+Profile::PropertyMap ProfileCommandParser::parse(const QString &input)
 {
-    QHash<Profile::Property, QVariant> changes;
+    Profile::PropertyMap changes;
 
     // regular expression to parse profile change requests.
     //
@@ -35,8 +33,7 @@ QHash<Profile::Property, QVariant> ProfileCommandParser::parse(const QString& in
     while (iterator.hasNext()) {
         QRegularExpressionMatch match(iterator.next());
         Profile::Property property = Profile::lookupByName(match.captured(1));
-        const QString value = match.captured(2);
-        changes.insert(property, value);
+        changes.insert_or_assign(property, match.captured(2));
     }
 
     return changes;

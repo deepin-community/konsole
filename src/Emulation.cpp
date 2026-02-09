@@ -13,25 +13,14 @@
 #include <QKeyEvent>
 
 // Konsole
-#include "keyboardtranslator/KeyboardTranslator.h"
-#include "keyboardtranslator/KeyboardTranslatorManager.h"
 #include "Screen.h"
 #include "ScreenWindow.h"
+#include "keyboardtranslator/KeyboardTranslator.h"
+#include "keyboardtranslator/KeyboardTranslatorManager.h"
 
 using namespace Konsole;
 
-Emulation::Emulation() :
-    _windows(QList<ScreenWindow *>()),
-    _currentScreen(nullptr),
-    _codec(nullptr),
-    _keyTranslator(nullptr),
-    _usesMouseTracking(false),
-    _bracketedPasteMode(false),
-    _bulkTimer1(QTimer(this)),
-    _bulkTimer2(QTimer(this)),
-    _imageSizeInitialized(false),
-    _peekingPrimary(false),
-    _activeScreenIndex(0)
+Emulation::Emulation()
 {
     // create screens with a default size
     _screen[0] = new Screen(40, 80);
@@ -42,10 +31,8 @@ Emulation::Emulation() :
     QObject::connect(&_bulkTimer2, &QTimer::timeout, this, &Konsole::Emulation::showBulk);
 
     // listen for mouse status changes
-    connect(this, &Konsole::Emulation::programRequestsMouseTracking, this,
-            &Konsole::Emulation::setUsesMouseTracking);
-    connect(this, &Konsole::Emulation::programBracketedPasteModeChanged, this,
-            &Konsole::Emulation::bracketedPasteModeChanged);
+    connect(this, &Konsole::Emulation::programRequestsMouseTracking, this, &Konsole::Emulation::setUsesMouseTracking);
+    connect(this, &Konsole::Emulation::programBracketedPasteModeChanged, this, &Konsole::Emulation::bracketedPasteModeChanged);
 }
 
 bool Emulation::programUsesMouseTracking() const
@@ -73,13 +60,10 @@ ScreenWindow *Emulation::createWindow()
     auto window = new ScreenWindow(_currentScreen);
     _windows << window;
 
-    connect(window, &Konsole::ScreenWindow::selectionChanged, this,
-            &Konsole::Emulation::bufferedUpdate);
-    connect(window, &Konsole::ScreenWindow::selectionChanged, this,
-            &Konsole::Emulation::checkSelectedText);
+    connect(window, &Konsole::ScreenWindow::selectionChanged, this, &Konsole::Emulation::bufferedUpdate);
+    connect(window, &Konsole::ScreenWindow::selectionChanged, this, &Konsole::Emulation::checkSelectedText);
 
-    connect(this, &Konsole::Emulation::outputChanged, window,
-            &Konsole::ScreenWindow::notifyOutputChanged);
+    connect(this, &Konsole::Emulation::outputChanged, window, &Konsole::ScreenWindow::notifyOutputChanged);
 
     return window;
 }
@@ -97,13 +81,13 @@ void Emulation::checkScreenInUse()
 
 void Emulation::checkSelectedText()
 {
-    QString text = _currentScreen->selectedText(Screen::PreserveLineBreaks);
-    Q_EMIT selectionChanged(text);
+    bool isEmpty = !_currentScreen->hasSelection();
+    Q_EMIT selectionChanged(isEmpty);
 }
 
 Emulation::~Emulation()
 {
-    for (ScreenWindow *window : qAsConst(_windows)) {
+    for (ScreenWindow *window : std::as_const(_windows)) {
         delete window;
     }
 
@@ -134,7 +118,7 @@ void Emulation::setScreenInternal(int index)
     _currentScreen = _screen[index & 1];
     if (_currentScreen != oldScreen) {
         // tell all windows onto this emulation to switch to the newly active screen
-        for (ScreenWindow *window : qAsConst(_windows)) {
+        for (ScreenWindow *window : std::as_const(_windows)) {
             window->setScreen(_currentScreen);
         }
 
@@ -145,6 +129,10 @@ void Emulation::setScreenInternal(int index)
 
 void Emulation::clearHistory()
 {
+    if (_currentScreen == _screen[0]) {
+        Q_EMIT updateDroppedLines(_screen[0]->getHistLines());
+    }
+
     _screen[0]->setScroll(_screen[0]->getScroll(), false);
 }
 
@@ -160,25 +148,38 @@ const HistoryType &Emulation::history() const
     return _screen[0]->getScroll();
 }
 
-void Emulation::setCodec(const QTextCodec *codec)
+bool Emulation::setCodec(const QByteArray &name)
 {
-    if (codec != nullptr) {
-        _codec = codec;
-
-        _decoder.reset(_codec->makeDecoder());
-
-        Q_EMIT useUtf8Request(utf8());
-    } else {
-        setCodec(LocaleCodec);
+    // if we requested a specific codec, only try that one
+    if (!name.isEmpty()) {
+        QStringDecoder decoder(name.constData());
+        QStringEncoder encoder(name.constData());
+        if (decoder.isValid() && encoder.isValid()) {
+            _decoder = std::move(decoder);
+            _encoder = std::move(encoder);
+            Q_EMIT useUtf8Request(utf8());
+            return true;
+        }
+        return false;
     }
+
+    // try with a fallback if no name given
+#if defined(Q_OS_WIN)
+    setCodec(Utf8Codec);
+#else
+    setCodec(LocaleCodec);
+#endif
+
+    // fallback always works
+    return true;
 }
 
 void Emulation::setCodec(EmulationCodec codec)
 {
     if (codec == Utf8Codec) {
-        setCodec(QTextCodec::codecForName("utf8"));
+        setCodec(QStringConverter::nameForEncoding(QStringConverter::Utf8));
     } else if (codec == LocaleCodec) {
-        setCodec(QTextCodec::codecForLocale());
+        setCodec(QStringConverter::nameForEncoding(QStringConverter::System));
     }
 }
 
@@ -197,28 +198,30 @@ QString Emulation::keyBindings() const
 
 // process application unicode input to terminal
 // this is a trivial scanner
-void Emulation::receiveChar(uint c)
+void Emulation::receiveChars(const QVector<uint> &chars)
 {
-    c &= 0xff;
-    switch (c) {
-    case '\b':
-        _currentScreen->backspace();
-        break;
-    case '\t':
-        _currentScreen->tab();
-        break;
-    case '\n':
-        _currentScreen->newLine();
-        break;
-    case '\r':
-        _currentScreen->toStartOfLine();
-        break;
-    case 0x07:
-        Q_EMIT bell();
-        break;
-    default:
-        _currentScreen->displayCharacter(c);
-        break;
+    for (uint c : chars) {
+        c &= 0xff;
+        switch (c) {
+        case '\b':
+            _currentScreen->backspace();
+            break;
+        case '\t':
+            _currentScreen->tab();
+            break;
+        case '\n':
+            _currentScreen->newLine();
+            break;
+        case '\r':
+            _currentScreen->toStartOfLine();
+            break;
+        case 0x07:
+            Q_EMIT bell();
+            break;
+        default:
+            _currentScreen->displayCharacter(c);
+            break;
+        }
     }
 }
 
@@ -234,22 +237,31 @@ void Emulation::sendKeyEvent(QKeyEvent *ev)
 
 void Emulation::receiveData(const char *text, int length)
 {
+    Q_ASSERT(_decoder.isValid());
+
     bufferedUpdate();
 
-    //send characters to terminal emulator
-    for (const uint i : _decoder->toUnicode(text, length).toUcs4()) {
-        receiveChar(i);
-    }
+    // send characters to terminal emulator
+    const QString readString = _decoder.decode(QByteArrayView(text, length));
+    const QVector<uint> chars = readString.toUcs4();
+    receiveChars(chars);
 
-    //look for z-modem indicator
+    // look for z-modem indicator
     //-- someone who understands more about z-modems that I do may be able to move
-    //this check into the above for loop?
-    for (int i = 0; i < length - 4; i++) {
-        if (text[i] == '\030') {
-            if (qstrncmp(text + i + 1, "B00", 3) == 0) {
-                Q_EMIT zmodemDownloadDetected();
-            } else if (qstrncmp(text + i + 1, "B01", 3) == 0) {
-                Q_EMIT zmodemUploadDetected();
+    // this check into the above for loop?
+    auto *found = static_cast<const char *>(memchr(text, '\030', length));
+    if (found) {
+        auto startPos = found - text;
+        if (startPos < 0) {
+            return;
+        }
+        for (int i = startPos; i < length - 4; i++) {
+            if (text[i] == '\030') {
+                if (qstrncmp(text + i + 1, "B00", 3) == 0) {
+                    Q_EMIT zmodemDownloadDetected();
+                } else if (qstrncmp(text + i + 1, "B01", 3) == 0) {
+                    Q_EMIT zmodemUploadDetected();
+                }
             }
         }
     }
@@ -271,6 +283,7 @@ void Emulation::showBulk()
     _bulkTimer1.stop();
     _bulkTimer2.stop();
 
+    Q_EMIT updateDroppedLines(_currentScreen->fastDroppedLines() + _currentScreen->droppedLines());
     Q_EMIT outputChanged();
 
     _currentScreen->resetScrolledLines();
@@ -301,17 +314,13 @@ void Emulation::setImageSize(int lines, int columns)
         return;
     }
 
-    QSize screenSize[2] = {
-        QSize(_screen[0]->getColumns(),
-              _screen[0]->getLines()),
-        QSize(_screen[1]->getColumns(),
-              _screen[1]->getLines())
-    };
+    QSize screenSize[2] = {QSize(_screen[0]->getColumns(), _screen[0]->getLines()), //
+                           QSize(_screen[1]->getColumns(), _screen[1]->getLines())};
     QSize newSize(columns, lines);
 
     if (newSize == screenSize[0] && newSize == screenSize[1]) {
         // If this method is called for the first time, always emit
-        // SIGNAL(imageSizeChange()), even if the new size is the same as the
+        // imageSizeChanged() signal, even if the new size is the same as the
         // current size.  See #176902
         if (!_imageSizeInitialized) {
             Q_EMIT imageSizeChanged(lines, columns);
@@ -336,3 +345,10 @@ QSize Emulation::imageSize() const
 {
     return {_currentScreen->getColumns(), _currentScreen->getLines()};
 }
+
+QList<int> Emulation::getCurrentScreenCharacterCounts() const
+{
+    return _currentScreen->getCharacterCounts();
+}
+
+#include "moc_Emulation.cpp"

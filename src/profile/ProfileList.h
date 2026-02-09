@@ -8,19 +8,19 @@
 #define PROFILELIST_H
 
 // Qt
+#include <QAction>
 #include <QList>
-#include <QSet>
 #include <QObject>
+#include <QSet>
 
 // Konsole
 #include "Profile.h"
-#include "konsoleprofile_export.h"
 
-class QAction;
 class QActionGroup;
 class QKeySequence;
 
-namespace Konsole {
+namespace Konsole
+{
 /**
  * ProfileList provides a list of actions which represent session profiles
  * that a SessionManager can create a session from.
@@ -32,7 +32,7 @@ namespace Konsole {
  * The user-data associated with each session can be passed to the createProfile() method of the
  * SessionManager to create a new terminal session.
  */
-class KONSOLEPROFILE_EXPORT ProfileList : public QObject
+class KONSOLEPRIVATE_EXPORT ProfileList : public QObject
 {
     Q_OBJECT
 

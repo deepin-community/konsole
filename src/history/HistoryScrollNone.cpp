@@ -13,8 +13,8 @@ using namespace Konsole;
 
 // History Scroll None //////////////////////////////////////
 
-HistoryScrollNone::HistoryScrollNone() :
-    HistoryScroll(new HistoryTypeNone())
+HistoryScrollNone::HistoryScrollNone()
+    : HistoryScroll(new HistoryTypeNone())
 {
 }
 
@@ -47,14 +47,22 @@ bool HistoryScrollNone::isWrappedLine(int /*lineno*/) const
 
 LineProperty HistoryScrollNone::getLineProperty(int /*lineno*/) const
 {
-    return 0;
+    return LineProperty();
 }
 
-void HistoryScrollNone::getCells(int, int, int, Character []) const
+void HistoryScrollNone::setLineProperty(int /*lineno*/, LineProperty /*prop*/)
 {
 }
 
-void HistoryScrollNone::addCells(const Character [], int)
+void HistoryScrollNone::getCells(int, int, int, Character[]) const
+{
+}
+
+void HistoryScrollNone::addCells(const Character[], int)
+{
+}
+
+void HistoryScrollNone::addCellsMove(Character[], int)
 {
 }
 
@@ -66,7 +74,7 @@ void HistoryScrollNone::removeCells()
 {
 }
 
-int HistoryScrollNone::reflowLines(int)
+int Konsole::HistoryScrollNone::reflowLines(const int, std::map<int, int> *)
 {
     return 0;
 }

@@ -13,6 +13,8 @@
 
 // Qt
 #include <QMetaType>
+#include <QMovie>
+#include <QPointF>
 #include <QSharedData>
 
 // Konsole
@@ -23,33 +25,78 @@ class QPainter;
 
 namespace Konsole
 {
-    /**
-     * This class holds the wallpaper pixmap associated with a color scheme.
-     * The wallpaper object is shared between multiple TerminalDisplay.
-     */
-    class ColorSchemeWallpaper : public QSharedData
-    {
-    public:
-        typedef QExplicitlySharedDataPointer<ColorSchemeWallpaper> Ptr;
-
-        explicit ColorSchemeWallpaper(const QString &path);
-        ~ColorSchemeWallpaper();
-
-        void load();
-
-        /** Returns true if wallpaper available and drawn */
-        bool draw(QPainter &painter, const QRect rect, qreal opacity = 1.0);
-
-        bool isNull() const;
-
-        QString path() const;
-
-    private:
-        Q_DISABLE_COPY(ColorSchemeWallpaper)
-
-        QString _path;
-        std::unique_ptr<QPixmap> _picture;
+/**
+ * This class holds the wallpaper pixmap associated with a color scheme.
+ * The wallpaper object is shared between multiple TerminalDisplay.
+ */
+class ColorSchemeWallpaper : public QSharedData
+{
+public:
+    enum FillStyle {
+        Tile = 0,
+        Stretch,
+        Crop,
+        Adapt,
+        NoScaling,
     };
+    Q_ENUM(FillStyle)
+
+    enum FlipType {
+        NoFlip = 0,
+        Horizontal,
+        Vertical,
+        Both,
+    };
+    Q_ENUM(FlipType)
+
+    typedef QExplicitlySharedDataPointer<ColorSchemeWallpaper> Ptr;
+
+    explicit ColorSchemeWallpaper(const QString &path,
+                                  const ColorSchemeWallpaper::FillStyle style,
+                                  const QPointF &anchor,
+                                  const qreal &opacity,
+                                  const ColorSchemeWallpaper::FlipType flipType);
+    ~ColorSchemeWallpaper();
+
+    void load();
+
+    /** Returns true if wallpaper available and drawn */
+    bool draw(QPainter &painter, const QRect rect, qreal bgColorOpacity, const QColor &backgroundColor);
+
+    bool isNull() const;
+
+    QString path() const;
+
+    FillStyle style() const;
+
+    QPointF anchor() const;
+
+    qreal opacity() const;
+
+    FlipType flipType() const;
+
+    bool isAnimated() const;
+
+    int getFrameDelay() const;
+
+private:
+    Q_GADGET
+    Q_DISABLE_COPY(ColorSchemeWallpaper)
+
+    QString _path;
+    std::unique_ptr<QPixmap> _picture;
+    std::unique_ptr<QMovie> _movie;
+    FillStyle _style;
+    QPointF _anchor;
+    qreal _opacity;
+    FlipType _flipType;
+    bool _isAnimated;
+    int _frameDelay;
+
+    QRectF ScaledRect(const QSize viewportSize, const QSize pictureSize, const QRect rect);
+    Qt::AspectRatioMode RatioMode();
+    QImage FlipImage(const QImage image, const ColorSchemeWallpaper::FlipType flipType);
+};
 
 }
 

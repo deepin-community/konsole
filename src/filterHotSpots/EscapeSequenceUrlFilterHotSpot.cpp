@@ -7,27 +7,21 @@
 
 #include "EscapeSequenceUrlFilterHotSpot.h"
 
-#include <KIO/JobUiDelegate>
+#include <KIO/JobUiDelegateFactory>
 #include <KIO/OpenUrlJob>
 
 #include <QApplication>
-#include <QMouseEvent>
 #include <QDebug>
+#include <QMouseEvent>
 
 #include "terminalDisplay/TerminalDisplay.h"
 
 using namespace Konsole;
 
-EscapeSequenceUrlHotSpot::EscapeSequenceUrlHotSpot(
-    int startLine,
-    int startColumn,
-    int endLine,
-    int endColumn,
-    const QString &text,
-    const QString &url) :
-    HotSpot(startLine, startColumn, endLine, endColumn),
-    _text(text),
-    _url(url)
+EscapeSequenceUrlHotSpot::EscapeSequenceUrlHotSpot(int startLine, int startColumn, int endLine, int endColumn, const QString &text, const QString &url)
+    : HotSpot(startLine, startColumn, endLine, endColumn)
+    , _text(text)
+    , _url(url)
 {
     setType(EscapedUrl);
 }
@@ -37,6 +31,6 @@ void EscapeSequenceUrlHotSpot::activate(QObject *obj)
     Q_UNUSED(obj)
 
     auto *job = new KIO::OpenUrlJob(QUrl(_url));
-    job->setUiDelegate(new KIO::JobUiDelegate(KJobUiDelegate::AutoHandlingEnabled, QApplication::activeWindow()));
+    job->setUiDelegate(KIO::createDefaultJobUiDelegate(KJobUiDelegate::AutoHandlingEnabled, QApplication::activeWindow()));
     job->start();
 }

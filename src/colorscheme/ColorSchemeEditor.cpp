@@ -7,27 +7,29 @@
 // Own
 #include "ColorSchemeEditor.h"
 
-// Qt
-#include <QFontMetrics>
-#include <QFileInfo>
-#include <QCompleter>
-#include <QFileSystemModel>
-#include <QIcon>
-#include <QFileDialog>
-#include <QImageReader>
+#include "../config-konsole.h"
 
-// KDE
+// Qt
 #include <QColorDialog>
-#include <KWindowSystem>
-#include <KLocalizedString>
+#include <QCompleter>
 #include <QDialogButtonBox>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFileSystemModel>
+#include <QFontMetrics>
+#include <QIcon>
+#include <QImageReader>
+#include <QMetaEnum>
 #include <QPushButton>
 #include <QVBoxLayout>
 
+// KDE
+#include <KLocalizedString>
+
 // Konsole
-#include "ui_ColorSchemeEditor.h"
-#include "ColorScheme.h"
 #include "../characters/CharacterColor.h"
+#include "ColorScheme.h"
+#include "ui_ColorSchemeEditor.h"
 
 using namespace Konsole;
 
@@ -35,18 +37,17 @@ using namespace Konsole;
 // because intense and faint colors are in separate columns
 const int COLOR_TABLE_ROW_LENGTH = TABLE_COLORS / 3;
 
-const int NAME_COLUMN = 0;           // column 0 : color names
-const int COLOR_COLUMN = 1;          // column 1 : actual colors
-const int INTENSE_COLOR_COLUMN = 2;  // column 2 : intense colors
-const int FAINT_COLOR_COLUMN = 3;    // column 2 : faint colors
+const int NAME_COLUMN = 0; // column 0 : color names
+const int COLOR_COLUMN = 1; // column 1 : actual colors
+const int INTENSE_COLOR_COLUMN = 2; // column 2 : intense colors
+const int FAINT_COLOR_COLUMN = 3; // column 2 : faint colors
 
-ColorSchemeEditor::ColorSchemeEditor(QWidget *parent) :
-    QDialog(parent),
-    _isNewScheme(false),
-    _ui(nullptr),
-    _colors(nullptr)
+ColorSchemeEditor::ColorSchemeEditor(bool supportsTransparentWindows, QWidget *parent)
+    : QDialog(parent)
+    , _isNewScheme(false)
+    , _ui(nullptr)
 {
-    auto buttonBox = new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel|QDialogButtonBox::Apply);
+    auto buttonBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::Apply);
     auto mainWidget = new QWidget(this);
     auto mainLayout = new QVBoxLayout;
     setLayout(mainLayout);
@@ -56,9 +57,7 @@ ColorSchemeEditor::ColorSchemeEditor(QWidget *parent) :
     connect(buttonBox, &QDialogButtonBox::accepted, this, &ColorSchemeEditor::accept);
     connect(buttonBox, &QDialogButtonBox::rejected, this, &ColorSchemeEditor::reject);
     mainLayout->addWidget(buttonBox);
-    connect(buttonBox->button(QDialogButtonBox::Apply),
-            &QPushButton::clicked, this,
-            &Konsole::ColorSchemeEditor::saveColorScheme);
+    connect(buttonBox->button(QDialogButtonBox::Apply), &QPushButton::clicked, this, &Konsole::ColorSchemeEditor::saveColorScheme);
     connect(okButton, &QPushButton::clicked, this, &Konsole::ColorSchemeEditor::saveColorScheme);
 
     // ui
@@ -67,23 +66,19 @@ ColorSchemeEditor::ColorSchemeEditor(QWidget *parent) :
 
     // description edit
     _ui->descriptionEdit->setClearButtonEnabled(true);
-    connect(_ui->descriptionEdit, &QLineEdit::textChanged, this,
-            &Konsole::ColorSchemeEditor::setDescription);
+    connect(_ui->descriptionEdit, &QLineEdit::textChanged, this, &Konsole::ColorSchemeEditor::setDescription);
 
     // transparency slider
     QFontMetrics metrics(font());
     _ui->transparencyPercentLabel->setMinimumWidth(metrics.boundingRect(QStringLiteral("100%")).width());
 
-    connect(_ui->transparencySlider, &QSlider::valueChanged, this,
-            &Konsole::ColorSchemeEditor::setTransparencyPercentLabel);
+    connect(_ui->transparencySlider, &QSlider::valueChanged, this, &Konsole::ColorSchemeEditor::setTransparencyPercentLabel);
 
     // blur behind window
-    connect(_ui->blurCheckBox, &QCheckBox::toggled, this,
-            &Konsole::ColorSchemeEditor::setBlur);
+    connect(_ui->blurCheckBox, &QCheckBox::toggled, this, &Konsole::ColorSchemeEditor::setBlur);
 
     // randomized background
-    connect(_ui->randomizedBackgroundCheck, &QCheckBox::toggled, this,
-            &Konsole::ColorSchemeEditor::setRandomizedBackgroundColor);
+    connect(_ui->randomizedBackgroundCheck, &QCheckBox::toggled, this, &Konsole::ColorSchemeEditor::setRandomizedBackgroundColor);
 
     // wallpaper stuff
     auto dirModel = new QFileSystemModel(this);
@@ -96,45 +91,46 @@ ColorSchemeEditor::ColorSchemeEditor(QWidget *parent) :
     _ui->wallpaperPath->setClearButtonEnabled(true);
     _ui->wallpaperSelectButton->setIcon(QIcon::fromTheme(QStringLiteral("image-x-generic")));
 
-    connect(_ui->wallpaperSelectButton, &QToolButton::clicked, this,
-            &Konsole::ColorSchemeEditor::selectWallpaper);
-    connect(_ui->wallpaperPath, &QLineEdit::textChanged, this,
-            &Konsole::ColorSchemeEditor::wallpaperPathChanged);
+    connect(_ui->wallpaperTransparencySlider, &QSlider::valueChanged, this, &Konsole::ColorSchemeEditor::setWallpaperOpacity);
+
+    connect(_ui->wallpaperSelectButton, &QToolButton::clicked, this, &Konsole::ColorSchemeEditor::selectWallpaper);
+    connect(_ui->wallpaperPath, &QLineEdit::textChanged, this, &Konsole::ColorSchemeEditor::wallpaperPathChanged);
+
+    connect(_ui->wallpaperScalingType, &QComboBox::currentIndexChanged, this, &Konsole::ColorSchemeEditor::scalingTypeChanged);
+    connect(_ui->wallpaperHorizontalAnchorSlider, &QSlider::valueChanged, this, &Konsole::ColorSchemeEditor::horizontalAnchorChanged);
+    connect(_ui->wallpaperVerticalAnchorSlider, &QSlider::valueChanged, this, &Konsole::ColorSchemeEditor::verticalAnchorChanged);
+
+    connect(_ui->wallpaperFlipType, &QComboBox::currentIndexChanged, this, &Konsole::ColorSchemeEditor::flipTypeChanged);
 
     // color table
     _ui->colorTable->setColumnCount(4);
     _ui->colorTable->setRowCount(COLOR_TABLE_ROW_LENGTH);
 
     QStringList labels;
-    labels << i18nc("@label:listbox Column header text for color names", "Name")
-           << i18nc("@label:listbox Column header text for the actual colors", "Color")
+    labels << i18nc("@label:listbox Column header text for color names", "Name") << i18nc("@label:listbox Column header text for the actual colors", "Color")
            << i18nc("@label:listbox Column header text for the actual intense colors", "Intense color")
            << i18nc("@label:listbox Column header text for the actual faint colors", "Faint color");
     _ui->colorTable->setHorizontalHeaderLabels(labels);
 
     // Set resize mode for colorTable columns
-    _ui->colorTable->horizontalHeader()->setSectionResizeMode(NAME_COLUMN,
-                                                              QHeaderView::ResizeToContents);
+    _ui->colorTable->horizontalHeader()->setSectionResizeMode(NAME_COLUMN, QHeaderView::ResizeToContents);
     _ui->colorTable->horizontalHeader()->setSectionResizeMode(COLOR_COLUMN, QHeaderView::Stretch);
-    _ui->colorTable->horizontalHeader()->setSectionResizeMode(INTENSE_COLOR_COLUMN,
-                                                              QHeaderView::Stretch);
-    _ui->colorTable->horizontalHeader()->setSectionResizeMode(FAINT_COLOR_COLUMN,
-                                                              QHeaderView::Stretch);
+    _ui->colorTable->horizontalHeader()->setSectionResizeMode(INTENSE_COLOR_COLUMN, QHeaderView::Stretch);
+    _ui->colorTable->horizontalHeader()->setSectionResizeMode(FAINT_COLOR_COLUMN, QHeaderView::Stretch);
 
     QTableWidgetItem *item = new QTableWidgetItem(QStringLiteral("Test"));
     _ui->colorTable->setItem(0, 0, item);
 
     _ui->colorTable->verticalHeader()->hide();
 
-    connect(_ui->colorTable, &QTableWidget::itemClicked, this,
-            &Konsole::ColorSchemeEditor::editColorItem);
+    connect(_ui->colorTable, &QTableWidget::itemClicked, this, &Konsole::ColorSchemeEditor::editColorItem);
 
     // warning label when transparency is not available
     _ui->transparencyWarningWidget->setWordWrap(true);
     _ui->transparencyWarningWidget->setCloseButtonVisible(false);
     _ui->transparencyWarningWidget->setMessageType(KMessageWidget::Warning);
 
-    if (KWindowSystem::compositingActive()) {
+    if (supportsTransparentWindows) {
         _ui->transparencyWarningWidget->setVisible(false);
     } else {
         _ui->transparencyWarningWidget->setText(i18nc("@info:status",
@@ -146,15 +142,13 @@ ColorSchemeEditor::ColorSchemeEditor(QWidget *parent) :
 
 ColorSchemeEditor::~ColorSchemeEditor()
 {
-    delete _colors;
     delete _ui;
 }
 
 void ColorSchemeEditor::editColorItem(QTableWidgetItem *item)
 {
     // ignore if this is not a color column
-    if (item->column() != COLOR_COLUMN && item->column() != INTENSE_COLOR_COLUMN
-        && item->column() != FAINT_COLOR_COLUMN) {
+    if (item->column() != COLOR_COLUMN && item->column() != INTENSE_COLOR_COLUMN && item->column() != FAINT_COLOR_COLUMN) {
         return;
     }
 
@@ -171,7 +165,7 @@ void ColorSchemeEditor::editColorItem(QTableWidgetItem *item)
 
         // and the faint color rows are in the final third of the color table
         if (item->column() == FAINT_COLOR_COLUMN) {
-            colorSchemeRow += 2*COLOR_TABLE_ROW_LENGTH;
+            colorSchemeRow += 2 * COLOR_TABLE_ROW_LENGTH;
         }
 
         _colors->setColorTableEntry(colorSchemeRow, color);
@@ -191,27 +185,113 @@ void ColorSchemeEditor::selectWallpaper()
     fileFormats += QLatin1String(")");
 
     const QString fileName = QFileDialog::getOpenFileName(this,
-                                                          i18nc("@title:window",
-                                                                "Select wallpaper image file"),
+                                                          i18nc("@title:window", "Select wallpaper image file"),
                                                           _ui->wallpaperPath->text(),
-                                                          i18nc("@label:textbox Filter in file open dialog",
-                                                                "Supported Images") + fileFormats);
+                                                          i18nc("@label:textbox Filter in file open dialog", "Supported Images") + fileFormats);
 
     if (!fileName.isEmpty()) {
         _ui->wallpaperPath->setText(fileName);
     }
 }
 
+void ColorSchemeEditor::setWallpaperOpacity(int percent)
+{
+    _ui->wallpaperTransparencyPercentLabel->setText(QStringLiteral("%1%").arg(percent));
+
+    const qreal opacity = (100.0 - percent) / 100.0;
+    _colors->setWallpaper(_colors->wallpaper()->path(),
+                          _colors->wallpaper()->style(),
+                          _colors->wallpaper()->anchor(),
+                          opacity,
+                          _colors->wallpaper()->flipType());
+}
+
 void ColorSchemeEditor::wallpaperPathChanged(const QString &path)
 {
     if (path.isEmpty()) {
-        _colors->setWallpaper(path);
+        _colors->setWallpaper(path,
+                              _colors->wallpaper()->style(),
+                              _colors->wallpaper()->anchor(),
+                              _colors->wallpaper()->opacity(),
+                              _colors->wallpaper()->flipType());
+        enableWallpaperSettings(false);
     } else {
         QFileInfo i(path);
 
         if (i.exists() && i.isFile() && i.isReadable()) {
-            _colors->setWallpaper(path);
+            _colors->setWallpaper(path,
+                                  _colors->wallpaper()->style(),
+                                  _colors->wallpaper()->anchor(),
+                                  _colors->wallpaper()->opacity(),
+                                  _colors->wallpaper()->flipType());
+            enableWallpaperSettings(true);
         }
+    }
+}
+
+void ColorSchemeEditor::scalingTypeChanged(int styleIndex)
+{
+    const char *flipType = QMetaEnum::fromType<ColorSchemeWallpaper::FlipType>().valueToKey(_colors->wallpaper()->flipType());
+    const char *style = QMetaEnum::fromType<ColorSchemeWallpaper::FillStyle>().valueToKey(styleIndex);
+    _colors->setWallpaper(_colors->wallpaper()->path(),
+                          QString::fromLatin1(style),
+                          _colors->wallpaper()->anchor(),
+                          _colors->wallpaper()->opacity(),
+                          QString::fromLatin1(flipType));
+}
+
+void ColorSchemeEditor::flipTypeChanged(int flipTypeIndex)
+{
+    const char *fillStyle = QMetaEnum::fromType<ColorSchemeWallpaper::FillStyle>().valueToKey(_colors->wallpaper()->style());
+    const char *flipType = QMetaEnum::fromType<ColorSchemeWallpaper::FlipType>().valueToKey(flipTypeIndex);
+    _colors->setWallpaper(_colors->wallpaper()->path(),
+                          QString::fromLatin1(fillStyle),
+                          _colors->wallpaper()->anchor(),
+                          _colors->wallpaper()->opacity(),
+                          QString::fromLatin1(flipType));
+}
+
+void ColorSchemeEditor::horizontalAnchorChanged(int pos)
+{
+    QPointF anch = _colors->wallpaper()->anchor();
+    _colors->setWallpaper(_colors->wallpaper()->path(),
+                          _colors->wallpaper()->style(),
+                          QPointF(pos / 2.0, anch.y()),
+                          _colors->wallpaper()->opacity(),
+                          _colors->wallpaper()->flipType());
+    switch (pos) {
+    case 2:
+        _ui->wallpaperHorizontalAnchorPosition->setText(QString::fromLatin1("Right"));
+        break;
+    case 1:
+        _ui->wallpaperHorizontalAnchorPosition->setText(QString::fromLatin1("Center"));
+        break;
+    case 0:
+    default:
+        _ui->wallpaperHorizontalAnchorPosition->setText(QString::fromLatin1("Left"));
+        break;
+    }
+}
+
+void ColorSchemeEditor::verticalAnchorChanged(int pos)
+{
+    QPointF anch = _colors->wallpaper()->anchor();
+    _colors->setWallpaper(_colors->wallpaper()->path(),
+                          _colors->wallpaper()->style(),
+                          QPointF(anch.x(), pos / 2.0),
+                          _colors->wallpaper()->opacity(),
+                          _colors->wallpaper()->flipType());
+    switch (pos) {
+    case 2:
+        _ui->wallpaperVerticalAnchorPosition->setText(QString::fromLatin1("Bottom"));
+        break;
+    case 1:
+        _ui->wallpaperVerticalAnchorPosition->setText(QString::fromLatin1("Middle"));
+        break;
+    case 0:
+    default:
+        _ui->wallpaperVerticalAnchorPosition->setText(QString::fromLatin1("Top"));
+        break;
     }
 }
 
@@ -244,13 +324,11 @@ void ColorSchemeEditor::setRandomizedBackgroundColor(bool randomized)
     _colors->setColorRandomization(randomized);
 }
 
-void ColorSchemeEditor::setup(const ColorScheme *scheme, bool isNewScheme)
+void ColorSchemeEditor::setup(const std::shared_ptr<const ColorScheme> &scheme, bool isNewScheme)
 {
     _isNewScheme = isNewScheme;
 
-    delete _colors;
-
-    _colors = new ColorScheme(*scheme);
+    _colors = std::make_shared<ColorScheme>(*scheme);
 
     if (_isNewScheme) {
         setWindowTitle(i18nc("@title:window", "New Color Scheme"));
@@ -266,9 +344,12 @@ void ColorSchemeEditor::setup(const ColorScheme *scheme, bool isNewScheme)
     setupColorTable(_colors);
 
     // setup transparency slider
-    const int transparencyPercent = qRound((1 - _colors->opacity()) * 100);
-    _ui->transparencySlider->setValue(transparencyPercent);
-    setTransparencyPercentLabel(transparencyPercent);
+    const int colorTransparencyPercent = qRound((1 - _colors->opacity()) * 100);
+    const int wallpaperTransparencyPercent = qRound((1 - _colors->wallpaper()->opacity()) * 100);
+    _ui->transparencySlider->setValue(colorTransparencyPercent);
+    _ui->wallpaperTransparencySlider->setValue(wallpaperTransparencyPercent);
+    setTransparencyPercentLabel(colorTransparencyPercent);
+    setWallpaperOpacity(wallpaperTransparencyPercent);
 
     // blur behind window checkbox
     _ui->blurCheckBox->setChecked(scheme->blur());
@@ -277,10 +358,17 @@ void ColorSchemeEditor::setup(const ColorScheme *scheme, bool isNewScheme)
     _ui->randomizedBackgroundCheck->setChecked(scheme->isColorRandomizationEnabled());
 
     // wallpaper stuff
+    int ax = qRound(scheme->wallpaper()->anchor().x() * 2.0);
+    int ay = qRound(scheme->wallpaper()->anchor().y() * 2.0);
     _ui->wallpaperPath->setText(scheme->wallpaper()->path());
+    _ui->wallpaperScalingType->setCurrentIndex(scheme->wallpaper()->style());
+    _ui->wallpaperFlipType->setCurrentIndex(scheme->wallpaper()->flipType());
+    _ui->wallpaperHorizontalAnchorSlider->setValue(ax);
+    _ui->wallpaperVerticalAnchorSlider->setValue(ay);
+    enableWallpaperSettings(!scheme->wallpaper()->isNull());
 }
 
-void ColorSchemeEditor::setupColorTable(const ColorScheme *colors)
+void ColorSchemeEditor::setupColorTable(const std::shared_ptr<ColorScheme> &colors)
 {
     QColor table[TABLE_COLORS];
     colors->getColorTable(table);
@@ -296,12 +384,11 @@ void ColorSchemeEditor::setupColorTable(const ColorScheme *colors)
 
         auto colorItemIntense = new QTableWidgetItem();
         colorItemIntense->setBackground(table[COLOR_TABLE_ROW_LENGTH + row]);
-        colorItemIntense->setFlags(colorItem->flags()
-                                   & ~Qt::ItemIsEditable & ~Qt::ItemIsSelectable);
+        colorItemIntense->setFlags(colorItem->flags() & ~Qt::ItemIsEditable & ~Qt::ItemIsSelectable);
         colorItemIntense->setToolTip(i18nc("@info:tooltip", "Click to choose intense color"));
 
         auto colorItemFaint = new QTableWidgetItem();
-        colorItemFaint->setBackground(table[2*COLOR_TABLE_ROW_LENGTH + row]);
+        colorItemFaint->setBackground(table[2 * COLOR_TABLE_ROW_LENGTH + row]);
         colorItemFaint->setFlags(colorItem->flags() & ~Qt::ItemIsEditable & ~Qt::ItemIsSelectable);
         colorItemFaint->setToolTip(i18nc("@info:tooltip", "Click to choose Faint color"));
 
@@ -328,3 +415,14 @@ void ColorSchemeEditor::saveColorScheme()
 {
     Q_EMIT colorSchemeSaveRequested(colorScheme(), _isNewScheme);
 }
+
+void ColorSchemeEditor::enableWallpaperSettings(bool enable)
+{
+    _ui->wallpaperHorizontalAnchorSlider->setEnabled(enable);
+    _ui->wallpaperVerticalAnchorSlider->setEnabled(enable);
+    _ui->wallpaperTransparencySlider->setEnabled(enable);
+    _ui->wallpaperScalingType->setEnabled(enable);
+    _ui->wallpaperFlipType->setEnabled(enable);
+}
+
+#include "moc_ColorSchemeEditor.cpp"

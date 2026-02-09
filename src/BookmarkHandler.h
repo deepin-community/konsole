@@ -13,16 +13,18 @@
 
 // KDE
 #include <KBookmarkManager>
+#include <KBookmarkOwner>
 
 // Konsole
+#include "ViewProperties.h"
 #include "konsoleprivate_export.h"
 
 class QMenu;
 class QUrl;
 class KActionCollection;
 
-namespace Konsole {
-class ViewProperties;
+namespace Konsole
+{
 
 /**
  * This class handles the communication between the bookmark menu and the active session,

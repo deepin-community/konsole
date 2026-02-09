@@ -10,24 +10,30 @@
 #include "config-konsole.h"
 
 // Qt
-#include <QStringList>
-#include <QTabBar>
-#include <QStandardPaths>
 #include <QFile>
 #include <QFileDialog>
-
+#include <QStringList>
+#include <QTabBar>
 
 #include <QJsonArray>
 #include <QJsonDocument>
 
+#if HAVE_DBUS
+#include <QDBusArgument>
+#include <QDBusMetaType>
+#endif
+
 // KDE
+#include <KActionCollection>
+#include <KActionMenu>
+#include <KConfigGroup>
 #include <KLocalizedString>
 #include <KMessageBox>
-#include <KActionCollection>
-#include <KConfigGroup>
 
 // Konsole
+#if HAVE_DBUS
 #include <windowadaptor.h>
+#endif
 
 #include "colorscheme/ColorScheme.h"
 #include "colorscheme/ColorSchemeManager.h"
@@ -46,17 +52,23 @@ using namespace Konsole;
 
 int ViewManager::lastManagerId = 0;
 
-ViewManager::ViewManager(QObject *parent, KActionCollection *collection) :
-    QObject(parent),
-    _viewContainer(nullptr),
-    _pluggedController(nullptr),
-    _sessionMap(QHash<TerminalDisplay *, Session *>()),
-    _actionCollection(collection),
-    _navigationMethod(TabbedNavigation),
-    _navigationVisibility(NavigationNotSet),
-    _managerId(0),
-    _terminalDisplayHistoryIndex(-1)
+Q_DECLARE_METATYPE(QList<double>);
+
+ViewManager::ViewManager(QObject *parent, KActionCollection *collection)
+    : QObject(parent)
+    , _viewContainer(nullptr)
+    , _pluggedController(nullptr)
+    , _sessionMap(QHash<TerminalDisplay *, Session *>())
+    , _actionCollection(collection)
+    , _navigationMethod(TabbedNavigation)
+    , _navigationVisibility(NavigationNotSet)
+    , _managerId(0)
+    , _terminalDisplayHistoryIndex(-1)
 {
+#if HAVE_DBUS
+    qDBusRegisterMetaType<QList<double>>();
+#endif
+
     _viewContainer = createContainer();
     // setup actions which are related to the views
     setupActions();
@@ -64,21 +76,19 @@ ViewManager::ViewManager(QObject *parent, KActionCollection *collection) :
     /* TODO: Reconnect
     // emit a signal when all of the views held by this view manager are destroyed
     */
-    connect(_viewContainer.data(), &Konsole::TabbedViewContainer::empty,
-            this, &Konsole::ViewManager::empty);
+    connect(_viewContainer.data(), &Konsole::TabbedViewContainer::empty, this, &Konsole::ViewManager::empty);
 
     // listen for profile changes
-    connect(ProfileManager::instance(), &Konsole::ProfileManager::profileChanged,
-            this, &Konsole::ViewManager::profileChanged);
-    connect(SessionManager::instance(), &Konsole::SessionManager::sessionUpdated,
-            this, &Konsole::ViewManager::updateViewsForSession);
-
-    //prepare DBus communication
-    new WindowAdaptor(this);
+    connect(ProfileManager::instance(), &Konsole::ProfileManager::profileChanged, this, &Konsole::ViewManager::profileChanged);
+    connect(SessionManager::instance(), &Konsole::SessionManager::sessionUpdated, this, &Konsole::ViewManager::updateViewsForSession);
 
     _managerId = ++lastManagerId;
-    QDBusConnection::sessionBus().registerObject(QLatin1String("/Windows/")
-                                                 + QString::number(_managerId), this);
+
+#if HAVE_DBUS
+    // prepare DBus communication
+    new WindowAdaptor(this);
+    QDBusConnection::sessionBus().registerObject(QLatin1String("/Windows/") + QString::number(_managerId), this);
+#endif
 }
 
 ViewManager::~ViewManager() = default;
@@ -106,56 +116,102 @@ void ViewManager::setupActions()
     }
 
     KActionCollection *collection = _actionCollection;
+    KActionMenu *splitViewActions =
+        new KActionMenu(QIcon::fromTheme(QStringLiteral("view-split-left-right")), i18nc("@action:inmenu", "Split View"), collection);
+    splitViewActions->setPopupMode(QToolButton::InstantPopup);
+    collection->addAction(QStringLiteral("split-view"), splitViewActions);
+
     // Let's reuse the pointer, no need not to.
     auto *action = new QAction(this);
     action->setIcon(QIcon::fromTheme(QStringLiteral("view-split-left-right")));
     action->setText(i18nc("@action:inmenu", "Split View Left/Right"));
     connect(action, &QAction::triggered, this, &ViewManager::splitLeftRight);
     collection->addAction(QStringLiteral("split-view-left-right"), action);
-    collection->setDefaultShortcut(action, Konsole::ACCEL | Qt::Key_ParenLeft);
+    collection->setDefaultShortcut(action, QKeySequence(Qt::CTRL | Qt::Key_ParenLeft));
+    splitViewActions->addAction(action);
 
     action = new QAction(this);
     action->setIcon(QIcon::fromTheme(QStringLiteral("view-split-top-bottom")));
     action->setText(i18nc("@action:inmenu", "Split View Top/Bottom"));
     connect(action, &QAction::triggered, this, &ViewManager::splitTopBottom);
-    collection->setDefaultShortcut(action, Konsole::ACCEL | Qt::Key_ParenRight);
+    collection->setDefaultShortcut(action, QKeySequence(Qt::CTRL | Qt::Key_ParenRight));
     collection->addAction(QStringLiteral("split-view-top-bottom"), action);
+    splitViewActions->addAction(action);
+
+    action = new QAction(this);
+    action->setIcon(QIcon::fromTheme(QStringLiteral("view-split-auto")));
+    action->setText(i18nc("@action:inmenu", "Split View Automatically"));
+    connect(action, &QAction::triggered, this, &ViewManager::splitAuto);
+    collection->setDefaultShortcut(action, QKeySequence(Qt::CTRL | Qt::Key_Asterisk));
+    collection->addAction(QStringLiteral("split-view-auto"), action);
+    splitViewActions->addAction(action);
+
+    splitViewActions->addSeparator();
+
+    action = new QAction(this);
+    action->setIcon(QIcon::fromTheme(QStringLiteral("view-split-left-right")));
+    action->setText(i18nc("@action:inmenu", "Split View Left/Right from next tab"));
+    connect(action, &QAction::triggered, this, &ViewManager::splitLeftRightNextTab);
+    collection->addAction(QStringLiteral("split-view-left-right-next-tab"), action);
+    splitViewActions->addAction(action);
+    _multiTabOnlyActions << action;
+
+    action = new QAction(this);
+    action->setIcon(QIcon::fromTheme(QStringLiteral("view-split-top-bottom")));
+    action->setText(i18nc("@action:inmenu", "Split View Top/Bottom from next tab"));
+    connect(action, &QAction::triggered, this, &ViewManager::splitTopBottomNextTab);
+    collection->addAction(QStringLiteral("split-view-top-bottom-next-tab"), action);
+    splitViewActions->addAction(action);
+    _multiTabOnlyActions << action;
+
+    action = new QAction(this);
+    action->setIcon(QIcon::fromTheme(QStringLiteral("view-split-auto")));
+    action->setText(i18nc("@action:inmenu", "Split View Automatically from next tab"));
+    connect(action, &QAction::triggered, this, &ViewManager::splitAutoNextTab);
+    collection->addAction(QStringLiteral("split-view-auto-next-tab"), action);
+    splitViewActions->addAction(action);
+    _multiTabOnlyActions << action;
+
+    splitViewActions->addSeparator();
 
     action = new QAction(this);
     action->setIcon(QIcon::fromTheme(QStringLiteral("view-split-top-bottom")));
     action->setText(i18nc("@action:inmenu", "Load a new tab with layout 2x2 terminals"));
-    connect(action, &QAction::triggered,
-            this, [this](){
-            this->loadLayout(QStandardPaths::locate(QStandardPaths::GenericDataLocation, QStringLiteral("konsole/2x2-terminals.json"))); });
+    connect(action, &QAction::triggered, this, [this]() {
+        this->loadLayout(QStringLiteral(":/konsole/layouts/2x2-terminals.json"));
+    });
     collection->addAction(QStringLiteral("load-terminals-layout-2x2"), action);
+    splitViewActions->addAction(action);
 
     action = new QAction(this);
     action->setIcon(QIcon::fromTheme(QStringLiteral("view-split-left-right")));
     action->setText(i18nc("@action:inmenu", "Load a new tab with layout 2x1 terminals"));
-    connect(action, &QAction::triggered,
-            this, [this](){
-            this->loadLayout(QStandardPaths::locate(QStandardPaths::GenericDataLocation, QStringLiteral("konsole/2x1-terminals.json"))); });
+    connect(action, &QAction::triggered, this, [this]() {
+        this->loadLayout(QStringLiteral(":/konsole/layouts/2x1-terminals.json"));
+    });
     collection->addAction(QStringLiteral("load-terminals-layout-2x1"), action);
+    splitViewActions->addAction(action);
 
     action = new QAction(this);
     action->setIcon(QIcon::fromTheme(QStringLiteral("view-split-top-bottom")));
-    action->setText(i18nc("@action:inmenu", "Load a new tab with layout 2x1 terminals"));
-    connect(action, &QAction::triggered,
-            this, [this](){
-            this->loadLayout(QStandardPaths::locate(QStandardPaths::GenericDataLocation, QStringLiteral("konsole/1x2-terminals.json"))); });
+    action->setText(i18nc("@action:inmenu", "Load a new tab with layout 1x2 terminals"));
+    connect(action, &QAction::triggered, this, [this]() {
+        this->loadLayout(QStringLiteral(":/konsole/layouts/1x2-terminals.json"));
+    });
     collection->addAction(QStringLiteral("load-terminals-layout-1x2"), action);
+    splitViewActions->addAction(action);
 
     action = new QAction(this);
     action->setText(i18nc("@action:inmenu", "Expand View"));
     action->setEnabled(false);
     connect(action, &QAction::triggered, this, &ViewManager::expandActiveContainer);
-    collection->setDefaultShortcut(action, Konsole::ACCEL | Qt::SHIFT | Qt::Key_BracketRight);
+    collection->setDefaultShortcut(action, Konsole::ACCEL | Qt::Key_BracketRight);
     collection->addAction(QStringLiteral("expand-active-view"), action);
     _multiSplitterOnlyActions << action;
 
     action = new QAction(this);
     action->setText(i18nc("@action:inmenu", "Shrink View"));
-    collection->setDefaultShortcut(action, Konsole::ACCEL | Qt::SHIFT | Qt::Key_BracketLeft);
+    collection->setDefaultShortcut(action, Konsole::ACCEL | Qt::Key_BracketLeft);
     action->setEnabled(false);
     collection->addAction(QStringLiteral("shrink-active-view"), action);
     connect(action, &QAction::triggered, this, &ViewManager::shrinkActiveContainer);
@@ -166,13 +222,12 @@ void ViewManager::setupActions()
     action->setIcon(QIcon::fromTheme(QStringLiteral("tab-detach")));
     action->setText(i18nc("@action:inmenu", "Detach Current &View"));
 
-
     connect(action, &QAction::triggered, this, &ViewManager::detachActiveView);
     _multiSplitterOnlyActions << action;
 
     // Ctrl+Shift+D is not used as a shortcut by default because it is too close
     // to Ctrl+D - which will terminate the session in many cases
-    collection->setDefaultShortcut(action, Konsole::ACCEL | Qt::SHIFT | Qt::Key_H);
+    collection->setDefaultShortcut(action, Konsole::ACCEL | Qt::Key_H);
 
     action = collection->addAction(QStringLiteral("detach-tab"));
     action->setEnabled(true);
@@ -183,7 +238,7 @@ void ViewManager::setupActions()
 
     // keyboard shortcut only actions
     action = new QAction(i18nc("@action Shortcut entry", "Next Tab"), this);
-    const QList<QKeySequence> nextViewActionKeys{Qt::SHIFT | Qt::Key_Right, Qt::CTRL | Qt::Key_PageDown};
+    const QList<QKeySequence> nextViewActionKeys{QKeySequence{Qt::SHIFT | Qt::Key_Right}, QKeySequence{Qt::CTRL | Qt::Key_PageDown}};
     collection->setDefaultShortcuts(action, nextViewActionKeys);
     collection->addAction(QStringLiteral("next-tab"), action);
     connect(action, &QAction::triggered, this, &ViewManager::nextView);
@@ -191,7 +246,7 @@ void ViewManager::setupActions()
     // _viewSplitter->addAction(nextViewAction);
 
     action = new QAction(i18nc("@action Shortcut entry", "Previous Tab"), this);
-    const QList<QKeySequence> previousViewActionKeys{Qt::SHIFT | Qt::Key_Left, Qt::CTRL | Qt::Key_PageUp};
+    const QList<QKeySequence> previousViewActionKeys{QKeySequence{Qt::SHIFT | Qt::Key_Left}, QKeySequence{Qt::CTRL | Qt::Key_PageUp}};
     collection->setDefaultShortcuts(action, previousViewActionKeys);
     collection->addAction(QStringLiteral("previous-tab"), action);
     connect(action, &QAction::triggered, this, &ViewManager::previousView);
@@ -201,25 +256,25 @@ void ViewManager::setupActions()
     action = new QAction(i18nc("@action Shortcut entry", "Focus Above Terminal"), this);
     connect(action, &QAction::triggered, this, &ViewManager::focusUp);
     collection->addAction(QStringLiteral("focus-view-above"), action);
-    collection->setDefaultShortcut(action, Qt::SHIFT | Qt::CTRL | Qt::Key_Up);
+    collection->setDefaultShortcut(action, Qt::CTRL | Qt::SHIFT | Qt::Key_Up);
     _viewContainer->addAction(action);
     _multiSplitterOnlyActions << action;
 
     action = new QAction(i18nc("@action Shortcut entry", "Focus Below Terminal"), this);
-    collection->setDefaultShortcut(action, Qt::SHIFT | Qt::CTRL | Qt::Key_Down);
+    collection->setDefaultShortcut(action, Qt::CTRL | Qt::SHIFT | Qt::Key_Down);
     collection->addAction(QStringLiteral("focus-view-below"), action);
     connect(action, &QAction::triggered, this, &ViewManager::focusDown);
     _multiSplitterOnlyActions << action;
     _viewContainer->addAction(action);
 
     action = new QAction(i18nc("@action Shortcut entry", "Focus Left Terminal"), this);
-    collection->setDefaultShortcut(action, Konsole::ACCEL | Qt::SHIFT | Konsole::LEFT);
+    collection->setDefaultShortcut(action, Qt::CTRL | Qt::SHIFT | Qt::Key_Left);
     connect(action, &QAction::triggered, this, &ViewManager::focusLeft);
     collection->addAction(QStringLiteral("focus-view-left"), action);
     _multiSplitterOnlyActions << action;
 
     action = new QAction(i18nc("@action Shortcut entry", "Focus Right Terminal"), this);
-    collection->setDefaultShortcut(action, Konsole::ACCEL | Qt::SHIFT | Konsole::RIGHT);
+    collection->setDefaultShortcut(action, Qt::CTRL | Qt::SHIFT | Qt::Key_Right);
     connect(action, &QAction::triggered, this, &ViewManager::focusRight);
     collection->addAction(QStringLiteral("focus-view-right"), action);
     _multiSplitterOnlyActions << action;
@@ -231,7 +286,7 @@ void ViewManager::setupActions()
 
     action = new QAction(i18nc("@action Shortcut entry", "Last Used Tabs"), this);
     connect(action, &QAction::triggered, this, &ViewManager::lastUsedView);
-    collection->setDefaultShortcut(action, Qt::CTRL | Qt::Key_Tab);
+    collection->setDefaultShortcut(action, QKeySequence(Qt::CTRL | Qt::Key_Tab));
     collection->addAction(QStringLiteral("last-used-tab"), action);
 
     action = new QAction(i18nc("@action Shortcut entry", "Toggle Between Two Tabs"), this);
@@ -253,6 +308,15 @@ void ViewManager::setupActions()
     _multiSplitterOnlyActions << action;
     _viewContainer->addAction(action);
 
+    action = new QAction(i18nc("@action Shortcut entry", "Toggle zoom-maximize current view"), this);
+    action->setText(i18nc("@action:inmenu", "Toggle zoom-maximize current view"));
+    action->setIcon(QIcon::fromTheme(QStringLiteral("view-fullscreen")));
+    collection->addAction(QStringLiteral("toggle-zoom-current-view"), action);
+    collection->setDefaultShortcut(action, Qt::CTRL | Qt::SHIFT | Qt::Key_Z);
+    connect(action, &QAction::triggered, _viewContainer, &TabbedViewContainer::toggleZoomMaximizeCurrentTerminal);
+    _multiSplitterOnlyActions << action;
+    _viewContainer->addAction(action);
+
     action = new QAction(i18nc("@action Shortcut entry", "Move tab to the right"), this);
     collection->addAction(QStringLiteral("move-tab-to-right"), action);
     collection->setDefaultShortcut(action, Qt::CTRL | Qt::ALT | Qt::Key_Right);
@@ -267,11 +331,39 @@ void ViewManager::setupActions()
     _multiTabOnlyActions << action;
     _viewContainer->addAction(action);
 
+    action = new QAction(i18nc("@action Shortcut entry", "Setup semantic integration (bash)"), this);
+    collection->addAction(QStringLiteral("semantic-setup-bash"), action);
+    collection->setDefaultShortcut(action, Qt::CTRL | Qt::ALT | Qt::Key_BracketRight);
+    connect(action, &QAction::triggered, this, &ViewManager::semanticSetupBash);
+    _viewContainer->addAction(action);
+
+    action = new QAction(i18nc("@action Shortcut entry", "Toggle semantic hints display"), this);
+    collection->addAction(QStringLiteral("toggle-semantic-hints"), action);
+    collection->setDefaultShortcut(action, Qt::CTRL | Qt::ALT | Qt::Key_BracketLeft);
+    connect(action, &QAction::triggered, this, &ViewManager::toggleSemanticHints);
+    _viewContainer->addAction(action);
+
+    action = new QAction(i18nc("@action Shortcut entry", "Toggle line numbers display"), this);
+    collection->addAction(QStringLiteral("toggle-line-numbers"), action);
+    collection->setDefaultShortcut(action, Qt::CTRL | Qt::ALT | Qt::Key_Backslash);
+    connect(action, &QAction::triggered, this, &ViewManager::toggleLineNumbers);
+    _viewContainer->addAction(action);
+
+    action = new QAction(this);
+    action->setText(i18nc("@action:inmenu", "Equal size to all views"));
+    collection->setDefaultShortcut(action, Konsole::ACCEL | Qt::SHIFT | Qt::Key_Backslash);
+    action->setEnabled(false);
+    collection->addAction(QStringLiteral("equal-size-view"), action);
+    connect(action, &QAction::triggered, this, &ViewManager::equalSizeAllContainers);
+    _multiSplitterOnlyActions << action;
+
     // _viewSplitter->addAction(lastUsedViewReverseAction);
     const int SWITCH_TO_TAB_COUNT = 19;
     for (int i = 0; i < SWITCH_TO_TAB_COUNT; ++i) {
         action = new QAction(i18nc("@action Shortcut entry", "Switch to Tab %1", i + 1), this);
-        connect(action, &QAction::triggered, this, [this, i]() { switchToView(i); });
+        connect(action, &QAction::triggered, this, [this, i]() {
+            switchToView(i);
+        });
         collection->addAction(QStringLiteral("switch-to-tab-%1").arg(i), action);
         _multiTabOnlyActions << action;
 
@@ -280,30 +372,29 @@ void ViewManager::setupActions()
             collection->setDefaultShortcut(action, QStringLiteral("Alt+%1").arg(i + 1));
         } else if (i == 9) {
             // add shortcut for 10th tab
-            collection->setDefaultShortcut(action, Qt::ALT | Qt::Key_0);
+            collection->setDefaultShortcut(action, QKeySequence(Qt::ALT | Qt::Key_0));
         }
     }
 
     connect(_viewContainer, &TabbedViewContainer::viewAdded, this, &ViewManager::toggleActionsBasedOnState);
     connect(_viewContainer, &QTabWidget::currentChanged, this, &ViewManager::toggleActionsBasedOnState);
+    // Let the view container remove the view before counting tabs
+    connect(_viewContainer, &TabbedViewContainer::viewRemoved, this, &ViewManager::toggleActionsBasedOnState);
 
     toggleActionsBasedOnState();
 }
 
-void ViewManager::toggleActionsBasedOnState() {
+void ViewManager::toggleActionsBasedOnState()
+{
     const int count = _viewContainer->count();
-    for (QAction *tabOnlyAction : qAsConst(_multiTabOnlyActions)) {
+    for (QAction *tabOnlyAction : std::as_const(_multiTabOnlyActions)) {
         tabOnlyAction->setEnabled(count > 1);
     }
 
     if ((_viewContainer != nullptr) && (_viewContainer->activeViewSplitter() != nullptr)) {
-        const int splitCount = _viewContainer
-                ->activeViewSplitter()
-                ->getToplevelSplitter()
-                ->findChildren<TerminalDisplay*>()
-                    .count();
+        const int splitCount = _viewContainer->activeViewSplitter()->getToplevelSplitter()->findChildren<TerminalDisplay *>().count();
 
-        for (QAction *action : qAsConst(_multiSplitterOnlyActions)) {
+        for (QAction *action : std::as_const(_multiSplitterOnlyActions)) {
             action->setEnabled(splitCount > 1);
         }
     }
@@ -314,9 +405,9 @@ void ViewManager::switchToView(int index)
     _viewContainer->setCurrentIndex(index);
 }
 
-void ViewManager::switchToTerminalDisplay(Konsole::TerminalDisplay* terminalDisplay)
+void ViewManager::switchToTerminalDisplay(Konsole::TerminalDisplay *terminalDisplay)
 {
-    auto splitter = qobject_cast<ViewSplitter*>(terminalDisplay->parentWidget());
+    auto splitter = qobject_cast<ViewSplitter *>(terminalDisplay->parentWidget());
     auto toplevelSplitter = splitter->getToplevelSplitter();
 
     // Focus the TermialDisplay
@@ -360,7 +451,7 @@ void ViewManager::moveActiveViewRight()
 
 void ViewManager::nextContainer()
 {
-//    _viewSplitter->activateNextContainer();
+    //    _viewSplitter->activateNextContainer();
 }
 
 void ViewManager::nextView()
@@ -425,12 +516,13 @@ void ViewManager::toggleTwoViews()
 void ViewManager::detachActiveView()
 {
     // find the currently active view and remove it from its container
-    if ((_viewContainer->findChildren<TerminalDisplay*>()).count() > 1) {
+    if ((_viewContainer->findChildren<TerminalDisplay *>()).count() > 1) {
         auto activeSplitter = _viewContainer->activeViewSplitter();
+        activeSplitter->clearMaximized();
         auto terminal = activeSplitter->activeTerminalDisplay();
         auto newSplitter = new ViewSplitter();
         newSplitter->addTerminalDisplay(terminal, Qt::Horizontal);
-        QHash<TerminalDisplay*, Session*> detachedSessions = forgetAll(newSplitter);
+        QHash<TerminalDisplay *, Session *> detachedSessions = forgetAll(newSplitter);
         Q_EMIT terminalsDetached(newSplitter, detachedSessions);
         focusAnotherTerminal(activeSplitter->getToplevelSplitter());
         toggleActionsBasedOnState();
@@ -439,29 +531,81 @@ void ViewManager::detachActiveView()
 
 void ViewManager::detachActiveTab()
 {
+    if (_viewContainer->count() < 2) {
+        return;
+    }
     const int currentIdx = _viewContainer->currentIndex();
     detachTab(currentIdx);
 }
 
 void ViewManager::detachTab(int tabIdx)
 {
-    ViewSplitter* splitter = _viewContainer->viewSplitterAt(tabIdx);
-    QHash<TerminalDisplay*, Session*> detachedSessions = forgetAll(_viewContainer->viewSplitterAt(tabIdx));
+    ViewSplitter *splitter = _viewContainer->viewSplitterAt(tabIdx);
+    QHash<TerminalDisplay *, Session *> detachedSessions = forgetAll(_viewContainer->viewSplitterAt(tabIdx));
     Q_EMIT terminalsDetached(splitter, detachedSessions);
 }
 
-QHash<TerminalDisplay*, Session*> ViewManager::forgetAll(ViewSplitter* splitter) {
+void ViewManager::semanticSetupBash()
+{
+    int currentSessionId = currentSession();
+    // At least one display/session exists if we are splitting
+    Q_ASSERT(currentSessionId >= 0);
+
+    Session *activeSession = SessionManager::instance()->idToSession(currentSessionId);
+    Q_ASSERT(activeSession);
+
+    activeSession->sendTextToTerminal(QStringLiteral(R"(if [[ ! $PS1 =~ 133 ]] ; then
+        PS1='\[\e]133;L\a\]\[\e]133;D;$?\]\[\e]133;A\a\]'$PS1'\[\e]133;B\a\]' ;
+        PS2='\[\e]133;A\a\]'$PS2'\[\e]133;B\a\]' ;
+        PS0='\[\e]133;C\a\]' ; fi)"),
+                                      QChar());
+}
+
+void ViewManager::toggleSemanticHints()
+{
+    int currentSessionId = currentSession();
+    Q_ASSERT(currentSessionId >= 0);
+    Session *activeSession = SessionManager::instance()->idToSession(currentSessionId);
+    Q_ASSERT(activeSession);
+    auto profile = SessionManager::instance()->sessionProfile(activeSession);
+
+    profile->setProperty(Profile::SemanticHints, (profile->semanticHints() + 1) % 3);
+
+    auto activeTerminalDisplay = _viewContainer->activeViewSplitter()->activeTerminalDisplay();
+    const char *names[3] = {"Never", "Sometimes", "Always"};
+    activeTerminalDisplay->showNotification(i18n("Semantic hints ") + i18n(names[profile->semanticHints()]));
+    activeTerminalDisplay->update();
+}
+
+void ViewManager::toggleLineNumbers()
+{
+    int currentSessionId = currentSession();
+    Q_ASSERT(currentSessionId >= 0);
+    Session *activeSession = SessionManager::instance()->idToSession(currentSessionId);
+    Q_ASSERT(activeSession);
+    auto profile = SessionManager::instance()->sessionProfile(activeSession);
+
+    profile->setProperty(Profile::LineNumbers, (profile->lineNumbers() + 1) % 3);
+
+    auto activeTerminalDisplay = _viewContainer->activeViewSplitter()->activeTerminalDisplay();
+    const char *names[3] = {"Never", "Sometimes", "Always"};
+    activeTerminalDisplay->showNotification(i18n("Line numbers ") + i18n(names[profile->lineNumbers()]));
+    activeTerminalDisplay->update();
+}
+
+QHash<TerminalDisplay *, Session *> ViewManager::forgetAll(ViewSplitter *splitter)
+{
     splitter->setParent(nullptr);
-    QHash<TerminalDisplay*, Session*> detachedSessions;
-    const QList<TerminalDisplay *> displays = splitter->findChildren<TerminalDisplay*>();
+    QHash<TerminalDisplay *, Session *> detachedSessions;
+    const QList<TerminalDisplay *> displays = splitter->findChildren<TerminalDisplay *>();
     for (TerminalDisplay *terminal : displays) {
-        Session* session = forgetTerminal(terminal);
+        Session *session = forgetTerminal(terminal);
         detachedSessions[terminal] = session;
     }
     return detachedSessions;
 }
 
-Session* ViewManager::forgetTerminal(TerminalDisplay* terminal)
+Session *ViewManager::forgetTerminal(TerminalDisplay *terminal)
 {
     unregisterTerminal(terminal);
 
@@ -475,7 +619,7 @@ Session* ViewManager::forgetTerminal(TerminalDisplay* terminal)
     return session;
 }
 
-Session* ViewManager::createSession(const Profile::Ptr &profile, const QString &directory)
+Session *ViewManager::createSession(const Profile::Ptr &profile, const QString &directory)
 {
     Session *session = SessionManager::instance()->createSession(profile);
     Q_ASSERT(session);
@@ -486,7 +630,7 @@ Session* ViewManager::createSession(const Profile::Ptr &profile, const QString &
     return session;
 }
 
-void ViewManager::sessionFinished()
+void ViewManager::sessionFinished(Session *session)
 {
     // if this slot is called after the view manager's main widget
     // has been destroyed, do nothing
@@ -503,27 +647,26 @@ void ViewManager::sessionFinished()
         }
     }
 
-    auto *session = qobject_cast<Session *>(sender());
     Q_ASSERT(session);
 
     auto view = _sessionMap.key(session);
     _sessionMap.remove(view);
 
-    if (SessionManager::instance()->isClosingAllSessions()){
+    if (SessionManager::instance()->isClosingAllSessions()) {
         return;
     }
 
     // Before deleting the view, let's unmaximize if it's maximized.
-    auto *splitter = qobject_cast<ViewSplitter*>(view->parentWidget());
+    auto *splitter = qobject_cast<ViewSplitter *>(view->parentWidget());
     if (splitter == nullptr) {
         return;
     }
+    splitter->clearMaximized();
 
-    auto *toplevelSplitter = splitter->getToplevelSplitter();
-
-    toplevelSplitter->handleMinimizeMaximize(false);
     view->deleteLater();
-    connect(view, &QObject::destroyed, this, [this]() { toggleActionsBasedOnState(); });
+    connect(view, &QObject::destroyed, this, [this]() {
+        toggleActionsBasedOnState();
+    });
 
     // Only remove the controller from factory() if it's actually controlling
     // the session from the sender.
@@ -536,13 +679,13 @@ void ViewManager::sessionFinished()
 
     if (!_sessionMap.empty()) {
         updateTerminalDisplayHistory(view, true);
-        focusAnotherTerminal(toplevelSplitter);
+        focusAnotherTerminal(splitter->getToplevelSplitter());
     }
 }
 
 void ViewManager::focusAnotherTerminal(ViewSplitter *toplevelSplitter)
 {
-    auto tabTterminalDisplays = toplevelSplitter->findChildren<TerminalDisplay*>();
+    auto tabTterminalDisplays = toplevelSplitter->findChildren<TerminalDisplay *>();
     if (tabTterminalDisplays.count() == 0) {
         return;
     }
@@ -557,7 +700,9 @@ void ViewManager::focusAnotherTerminal(ViewSplitter *toplevelSplitter)
                 }
             }
         }
-    } else if (_terminalDisplayHistory.count() >= 1) {
+    }
+
+    if (_terminalDisplayHistory.count() >= 1) {
         // Give focus to the last used terminal tab
         switchToTerminalDisplay(_terminalDisplayHistory[0]);
     }
@@ -565,12 +710,12 @@ void ViewManager::focusAnotherTerminal(ViewSplitter *toplevelSplitter)
 
 void ViewManager::activateView(TerminalDisplay *view)
 {
-    Q_ASSERT(view != nullptr);
-
-    // focus the activated view, this will cause the SessionController
-    // to notify the world that the view has been focused and the appropriate UI
-    // actions will be plugged in.
-    view->setFocus(Qt::OtherFocusReason);
+    if (view) {
+        // focus the activated view, this will cause the SessionController
+        // to notify the world that the view has been focused and the appropriate UI
+        // actions will be plugged in.
+        view->setFocus(Qt::OtherFocusReason);
+    }
 }
 
 void ViewManager::splitLeftRight()
@@ -583,30 +728,69 @@ void ViewManager::splitTopBottom()
     splitView(Qt::Vertical);
 }
 
-void ViewManager::splitView(Qt::Orientation orientation)
+void ViewManager::splitAuto(bool fromNextTab)
 {
-    int currentSessionId = currentSession();
-    // At least one display/session exists if we are splitting
-    Q_ASSERT(currentSessionId >= 0);
+    Qt::Orientation orientation;
+    auto activeTerminalDisplay = _viewContainer->activeViewSplitter()->activeTerminalDisplay();
+    if (activeTerminalDisplay->width() > activeTerminalDisplay->height()) {
+        orientation = Qt::Horizontal;
+    } else {
+        orientation = Qt::Vertical;
+    }
+    splitView(orientation, fromNextTab);
+}
 
-    Session *activeSession = SessionManager::instance()->idToSession(currentSessionId);
-    Q_ASSERT(activeSession);
+void ViewManager::splitLeftRightNextTab()
+{
+    splitView(Qt::Horizontal, true);
+}
 
-    auto profile = SessionManager::instance()->sessionProfile(activeSession);
+void ViewManager::splitTopBottomNextTab()
+{
+    splitView(Qt::Vertical, true);
+}
 
-    const QString directory = profile->startInCurrentSessionDir()
-                              ? activeSession->currentWorkingDirectory()
-                              : QString();
-    auto *session = createSession(profile, directory);
+void ViewManager::splitAutoNextTab()
+{
+    splitAuto(true);
+}
 
-    auto terminalDisplay = createView(session);
+void ViewManager::splitView(Qt::Orientation orientation, bool fromNextTab)
+{
+    TerminalDisplay *terminalDisplay;
+    TerminalDisplay *focused;
+    if (fromNextTab) {
+        int tabId = _viewContainer->indexOf(_viewContainer->activeViewSplitter());
+        auto nextTab = _viewContainer->viewSplitterAt(tabId + 1);
+
+        if (!nextTab) {
+            return;
+        }
+        terminalDisplay = nextTab->activeTerminalDisplay();
+        focused = _viewContainer->activeViewSplitter()->activeTerminalDisplay();
+    } else {
+        int currentSessionId = currentSession();
+        // At least one display/session exists if we are splitting
+        Q_ASSERT(currentSessionId >= 0);
+
+        Session *activeSession = SessionManager::instance()->idToSession(currentSessionId);
+        Q_ASSERT(activeSession);
+
+        auto profile = SessionManager::instance()->sessionProfile(activeSession);
+
+        const QString directory = profile->startInCurrentSessionDir() ? activeSession->currentWorkingDirectory() : QString();
+        auto *session = createSession(profile, directory);
+
+        focused = terminalDisplay = createView(session);
+        Q_EMIT activeViewChanged(activeViewController());
+    }
 
     _viewContainer->splitView(terminalDisplay, orientation);
 
     toggleActionsBasedOnState();
 
-    // focus the new container
-    terminalDisplay->setFocus();
+    // focus the new container if created, else keep the currently focused view
+    focused->setFocus();
 }
 
 void ViewManager::expandActiveContainer()
@@ -619,21 +803,49 @@ void ViewManager::shrinkActiveContainer()
     _viewContainer->activeViewSplitter()->adjustActiveTerminalDisplaySize(-10);
 }
 
+void ViewManager::equalSizeAllContainers()
+{
+    std::function<void(ViewSplitter *)> processChildren = [&processChildren](ViewSplitter *viewSplitter) -> void {
+        // divide the size of the parent widget by the amount of children splits
+        auto hintSize = viewSplitter->size();
+        auto sizes = viewSplitter->sizes();
+        auto sharedSize = hintSize / sizes.size();
+        if (viewSplitter->orientation() == Qt::Horizontal) {
+            for (auto &&size : sizes) {
+                size = sharedSize.width();
+            }
+        } else {
+            for (auto &&size : sizes) {
+                size = sharedSize.height();
+            }
+        }
+        // set new sizes
+        viewSplitter->setSizes(sizes);
+
+        // set equal sizes for each splitter children
+        for (auto &&child : viewSplitter->children()) {
+            auto childViewSplitter = qobject_cast<ViewSplitter *>(child);
+            if (childViewSplitter) {
+                processChildren(childViewSplitter);
+            }
+        }
+    };
+    processChildren(_viewContainer->activeViewSplitter()->getToplevelSplitter());
+}
+
 SessionController *ViewManager::createController(Session *session, TerminalDisplay *view)
 {
     // create a new controller for the session, and ensure that this view manager
     // is notified when the view gains the focus
     auto controller = new SessionController(session, view, this);
-    connect(controller, &Konsole::SessionController::viewFocused, this,
-            &Konsole::ViewManager::controllerChanged);
-    connect(session, &Konsole::Session::destroyed, controller,
-            &Konsole::SessionController::deleteLater);
-    connect(session, &Konsole::Session::primaryScreenInUse, controller,
-            &Konsole::SessionController::setupPrimaryScreenSpecificActions);
-    connect(session, &Konsole::Session::selectionChanged, controller,
-            &Konsole::SessionController::selectionChanged);
-    connect(view, &Konsole::TerminalDisplay::destroyed, controller,
-            &Konsole::SessionController::deleteLater);
+    connect(controller, &Konsole::SessionController::viewFocused, this, &Konsole::ViewManager::controllerChanged);
+    connect(session, &Konsole::Session::destroyed, controller, &Konsole::SessionController::deleteLater);
+    connect(session, &Konsole::Session::primaryScreenInUse, controller, &Konsole::SessionController::setupPrimaryScreenSpecificActions);
+    connect(session, &Konsole::Session::selectionChanged, controller, &Konsole::SessionController::selectionChanged);
+    connect(view, &Konsole::TerminalDisplay::destroyed, controller, &Konsole::SessionController::deleteLater);
+    connect(controller, &Konsole::SessionController::viewDragAndDropped, this, &Konsole::ViewManager::forgetController);
+    connect(controller, &Konsole::SessionController::requestSplitViewLeftRight, this, &Konsole::ViewManager::splitLeftRight);
+    connect(controller, &Konsole::SessionController::requestSplitViewTopBotton, this, &Konsole::ViewManager::splitTopBottom);
 
     // if this is the first controller created then set it as the active controller
     if (_pluggedController.isNull()) {
@@ -643,12 +855,24 @@ SessionController *ViewManager::createController(Session *session, TerminalDispl
     return controller;
 }
 
-// should this be handed by ViewManager::unplugController signal
-void ViewManager::removeController(SessionController* controller)
+void ViewManager::forgetController(SessionController *controller)
 {
+    Q_ASSERT(controller->session() != nullptr && controller->view() != nullptr);
+
+    forgetTerminal(controller->view());
+    toggleActionsBasedOnState();
+}
+
+// should this be handed by ViewManager::unplugController signal
+void ViewManager::removeController(SessionController *controller)
+{
+    Q_EMIT unplugController(controller);
+
     if (_pluggedController == controller) {
         _pluggedController.clear();
     }
+    // disconnect now!! important as a focus change may happen in between and we will end up using a deleted controller
+    disconnect(controller, &Konsole::SessionController::viewFocused, this, &Konsole::ViewManager::controllerChanged);
     controller->deleteLater();
 }
 
@@ -672,8 +896,7 @@ SessionController *ViewManager::activeViewController() const
 
 void ViewManager::attachView(TerminalDisplay *terminal, Session *session)
 {
-    connect(session, &Konsole::Session::finished, this, &Konsole::ViewManager::sessionFinished,
-            Qt::UniqueConnection);
+    connect(session, &Konsole::Session::finished, this, &Konsole::ViewManager::sessionFinished, Qt::UniqueConnection);
 
     // Disconnect from the other viewcontainer.
     unregisterTerminal(terminal);
@@ -687,15 +910,34 @@ void ViewManager::attachView(TerminalDisplay *terminal, Session *session)
     _terminalDisplayHistory.append(terminal);
 }
 
+TerminalDisplay *ViewManager::findTerminalDisplay(int viewId)
+{
+    for (auto i = _sessionMap.keyBegin(); i != _sessionMap.keyEnd(); ++i) {
+        TerminalDisplay *view = *i;
+        if (view->id() == viewId)
+            return view;
+    }
+
+    return nullptr;
+}
+
+void ViewManager::setCurrentView(TerminalDisplay *view)
+{
+    auto parentSplitter = qobject_cast<ViewSplitter *>(view->parentWidget());
+    _viewContainer->setCurrentWidget(parentSplitter->getToplevelSplitter());
+    view->setFocus();
+    setCurrentSession(_sessionMap[view]->sessionId());
+}
+
 TerminalDisplay *ViewManager::createView(Session *session)
 {
     // notify this view manager when the session finishes so that its view
     // can be deleted
     //
     // Use Qt::UniqueConnection to avoid duplicate connection
-    connect(session, &Konsole::Session::finished, this, &Konsole::ViewManager::sessionFinished,
-            Qt::UniqueConnection);
-    TerminalDisplay *display = createTerminalDisplay(session);
+    connect(session, &Konsole::Session::finished, this, &Konsole::ViewManager::sessionFinished, Qt::UniqueConnection);
+    TerminalDisplay *display = createTerminalDisplay();
+    createController(session, display);
 
     const Profile::Ptr profile = SessionManager::instance()->sessionProfile(session);
     applyProfileToView(display, profile);
@@ -704,7 +946,6 @@ TerminalDisplay *ViewManager::createView(Session *session)
     const QSize &preferredSize = session->preferredSize();
 
     display->setSize(preferredSize.width(), preferredSize.height());
-    createController(session, display);
 
     _sessionMap[display] = session;
     session->addView(display);
@@ -713,7 +954,8 @@ TerminalDisplay *ViewManager::createView(Session *session)
     // tell the session whether it has a light or dark background
     session->setDarkBackground(colorSchemeForProfile(profile)->hasDarkBackground());
     display->setFocus(Qt::OtherFocusReason);
-//     updateDetachViewState();
+    //     updateDetachViewState();
+    connect(display, &TerminalDisplay::activationRequest, this, &Konsole::ViewManager::activationRequest);
 
     return display;
 }
@@ -725,21 +967,16 @@ TabbedViewContainer *ViewManager::createContainer()
     connect(container, &TabbedViewContainer::detachTab, this, &ViewManager::detachTab);
 
     // connect signals and slots
-    connect(container, &Konsole::TabbedViewContainer::viewAdded, this,
-           [this, container]() {
-               containerViewsChanged(container);
-           });
-    connect(container, &Konsole::TabbedViewContainer::viewRemoved, this,
-           [this, container]() {
-               containerViewsChanged(container);
-           });
+    connect(container, &Konsole::TabbedViewContainer::viewAdded, this, [this, container]() {
+        containerViewsChanged(container);
+    });
+    connect(container, &Konsole::TabbedViewContainer::viewRemoved, this, [this, container]() {
+        containerViewsChanged(container);
+    });
 
-    connect(container, &TabbedViewContainer::newViewRequest,
-            this, &ViewManager::newViewRequest);
-    connect(container, &Konsole::TabbedViewContainer::newViewWithProfileRequest,
-            this, &Konsole::ViewManager::newViewWithProfileRequest);
-    connect(container, &Konsole::TabbedViewContainer::activeViewChanged, this,
-            &Konsole::ViewManager::activateView);
+    connect(container, &TabbedViewContainer::newViewRequest, this, &ViewManager::newViewRequest);
+    connect(container, &Konsole::TabbedViewContainer::newViewWithProfileRequest, this, &Konsole::ViewManager::newViewWithProfileRequest);
+    connect(container, &Konsole::TabbedViewContainer::activeViewChanged, this, &Konsole::ViewManager::activateView);
 
     return container;
 }
@@ -765,7 +1002,7 @@ void ViewManager::setNavigationMethod(NavigationMethod method)
 
     const bool enable = (method != NoNavigation);
 
-    auto enableAction = [&enable, &collection](const QString& actionName) {
+    auto enableAction = [&enable, &collection](const QString &actionName) {
         auto *action = collection->action(actionName);
         if (action != nullptr) {
             action->setEnabled(enable);
@@ -779,6 +1016,8 @@ void ViewManager::setNavigationMethod(NavigationMethod method)
     enableAction(QStringLiteral("last-used-tab-reverse"));
     enableAction(QStringLiteral("split-view-left-right"));
     enableAction(QStringLiteral("split-view-top-bottom"));
+    enableAction(QStringLiteral("split-view-left-right-next-tab"));
+    enableAction(QStringLiteral("split-view-top-bottom-next-tab"));
     enableAction(QStringLiteral("rename-session"));
     enableAction(QStringLiteral("move-view-left"));
     enableAction(QStringLiteral("move-view-right"));
@@ -805,7 +1044,7 @@ void ViewManager::viewDestroyed(QWidget *view)
 
     // 1. detach view from session
     // 2. if the session has no views left, close it
-    Session *session = _sessionMap[ display ];
+    Session *session = _sessionMap[display];
     _sessionMap.remove(display);
     if (session != nullptr) {
         if (session->views().count() == 0) {
@@ -813,28 +1052,26 @@ void ViewManager::viewDestroyed(QWidget *view)
         }
     }
 
-    //we only update the focus if the splitter is still alive
+    // we only update the focus if the splitter is still alive
     toggleActionsBasedOnState();
 
     // The below causes the menus  to be messed up
     // Only happens when using the tab bar close button
-//    if (_pluggedController)
-//        Q_EMIT unplugController(_pluggedController);
+    //    if (_pluggedController)
+    //        Q_EMIT unplugController(_pluggedController);
 }
 
-TerminalDisplay *ViewManager::createTerminalDisplay(Session *session)
+TerminalDisplay *ViewManager::createTerminalDisplay()
 {
     auto display = new TerminalDisplay(nullptr);
-    display->setRandomSeed(session->sessionId() | (qApp->applicationPid() << 10));
     registerTerminal(display);
 
     return display;
 }
 
-const ColorScheme *ViewManager::colorSchemeForProfile(const Profile::Ptr &profile)
+std::shared_ptr<const ColorScheme> ViewManager::colorSchemeForProfile(const Profile::Ptr &profile)
 {
-    const ColorScheme *colorScheme = ColorSchemeManager::instance()->
-                                     findColorScheme(profile->colorScheme());
+    std::shared_ptr<const ColorScheme> colorScheme = ColorSchemeManager::instance()->findColorScheme(profile->colorScheme());
     if (colorScheme == nullptr) {
         colorScheme = ColorSchemeManager::instance()->defaultColorScheme();
     }
@@ -874,9 +1111,7 @@ void ViewManager::profileChanged(const Profile::Ptr &profile)
         iter.next();
 
         // if session uses this profile, update the display
-        if (iter.key() != nullptr
-            && iter.value() != nullptr
-            && SessionManager::instance()->sessionProfile(iter.value()) == profile) {
+        if (iter.key() != nullptr && iter.value() != nullptr && SessionManager::instance()->sessionProfile(iter.value()) == profile) {
             applyProfileToView(iter.key(), profile);
         }
     }
@@ -891,17 +1126,18 @@ QList<ViewProperties *> ViewManager::viewProperties() const
         return {};
     }
 
-    auto terminalContainers = _viewContainer->findChildren<TerminalDisplay*>();
+    auto terminalContainers = _viewContainer->findChildren<TerminalDisplay *>();
     list.reserve(terminalContainers.size());
 
-    for(auto terminalDisplay : _viewContainer->findChildren<TerminalDisplay*>()) {
+    for (auto terminalDisplay : _viewContainer->findChildren<TerminalDisplay *>()) {
         list.append(terminalDisplay->sessionController());
     }
 
     return list;
 }
 
-namespace {
+namespace
+{
 QJsonObject saveSessionTerminal(TerminalDisplay *terminalDisplay)
 {
     QJsonObject thisTerminal;
@@ -911,19 +1147,16 @@ QJsonObject saveSessionTerminal(TerminalDisplay *terminalDisplay)
     return thisTerminal;
 }
 
-QJsonObject saveSessionsRecurse(QSplitter *splitter) {
+QJsonObject saveSessionsRecurse(QSplitter *splitter)
+{
     QJsonObject thisSplitter;
-    thisSplitter.insert(
-        QStringLiteral("Orientation"),
-        splitter->orientation() == Qt::Horizontal ? QStringLiteral("Horizontal")
-                                                  : QStringLiteral("Vertical")
-    );
+    thisSplitter.insert(QStringLiteral("Orientation"), splitter->orientation() == Qt::Horizontal ? QStringLiteral("Horizontal") : QStringLiteral("Vertical"));
 
     QJsonArray internalWidgets;
     for (int i = 0; i < splitter->count(); i++) {
         auto *widget = splitter->widget(i);
-        auto *maybeSplitter = qobject_cast<QSplitter*>(widget);
-        auto *maybeTerminalDisplay = qobject_cast<TerminalDisplay*>(widget);
+        auto *maybeSplitter = qobject_cast<QSplitter *>(widget);
+        auto *maybeTerminalDisplay = qobject_cast<TerminalDisplay *>(widget);
 
         if (maybeSplitter != nullptr) {
             internalWidgets.append(saveSessionsRecurse(maybeSplitter));
@@ -937,28 +1170,40 @@ QJsonObject saveSessionsRecurse(QSplitter *splitter) {
 
 } // namespace
 
-void ViewManager::saveLayoutFile() {
-    QFile file(QFileDialog::getSaveFileName(this->widget(), i18n("Save File"), QStringLiteral("~/"),
-                i18n("Konsole View Layout (*.json)")));
+void ViewManager::saveLayoutFile()
+{
+    QString fileName(QFileDialog::getSaveFileName(this->widget(),
+                                                  i18nc("@title:window", "Save Tab Layout"),
+                                                  QStringLiteral("~/"),
+                                                  i18nc("@item:inlistbox", "Konsole View Layout (*.json)")));
 
+    // User pressed cancel in dialog
+    if (fileName.isEmpty()) {
+        return;
+    }
+
+    if (!fileName.endsWith(QStringLiteral(".json"))) {
+        fileName.append(QStringLiteral(".json"));
+    }
+
+    QFile file(fileName);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        KMessageBox::sorry(this->widget(), i18n("A problem occurred when saving the Layout.\n%1", file.fileName()));
+        KMessageBox::error(this->widget(), i18nc("@label:textbox", "A problem occurred when saving the Layout.\n%1", file.fileName()));
     }
 
     QJsonObject jsonSplit = saveSessionsRecurse(_viewContainer->activeViewSplitter());
 
-    if (!jsonSplit.isEmpty()){
+    if (!jsonSplit.isEmpty()) {
         file.write(QJsonDocument(jsonSplit).toJson());
         qDebug() << "Maybe was saved";
     }
 }
 
-
 void ViewManager::saveSessions(KConfigGroup &group)
 {
     QJsonArray rootArray;
-    for(int i = 0; i < _viewContainer->count(); i++) {
-        auto *splitter = qobject_cast<QSplitter*>(_viewContainer->widget(i));
+    for (int i = 0; i < _viewContainer->count(); i++) {
+        auto *splitter = qobject_cast<QSplitter *>(_viewContainer->widget(i));
         rootArray.append(saveSessionsRecurse(splitter));
     }
 
@@ -966,13 +1211,12 @@ void ViewManager::saveSessions(KConfigGroup &group)
     group.writeEntry("Active", _viewContainer->currentIndex());
 }
 
-namespace {
-
-ViewSplitter *restoreSessionsSplitterRecurse(const QJsonObject& jsonSplitter, ViewManager *manager, bool useSessionId)
+namespace
+{
+ViewSplitter *restoreSessionsSplitterRecurse(const QJsonObject &jsonSplitter, ViewManager *manager, bool useSessionId)
 {
     const QJsonArray splitterWidgets = jsonSplitter[QStringLiteral("Widgets")].toArray();
-    auto orientation = (jsonSplitter[QStringLiteral("Orientation")].toString() == QStringLiteral("Horizontal"))
-        ? Qt::Horizontal : Qt::Vertical;
+    auto orientation = (jsonSplitter[QStringLiteral("Orientation")].toString() == QStringLiteral("Horizontal")) ? Qt::Horizontal : Qt::Vertical;
 
     auto *currentSplitter = new ViewSplitter();
     currentSplitter->setOrientation(orientation);
@@ -982,9 +1226,7 @@ ViewSplitter *restoreSessionsSplitterRecurse(const QJsonObject& jsonSplitter, Vi
         const auto sessionIterator = widgetJsonObject.constFind(QStringLiteral("SessionRestoreId"));
 
         if (sessionIterator != widgetJsonObject.constEnd()) {
-            Session *session = useSessionId
-                ? SessionManager::instance()->idToSession(sessionIterator->toInt())
-                : SessionManager::instance()->createSession();
+            Session *session = useSessionId ? SessionManager::instance()->idToSession(sessionIterator->toInt()) : SessionManager::instance()->createSession();
 
             auto newView = manager->createView(session);
             currentSplitter->addWidget(newView);
@@ -997,29 +1239,37 @@ ViewSplitter *restoreSessionsSplitterRecurse(const QJsonObject& jsonSplitter, Vi
 }
 
 } // namespace
-void ViewManager::loadLayout(QString file) {
+void ViewManager::loadLayout(QString file)
+{
+    // User pressed cancel in dialog
+    if (file.isEmpty()) {
+        return;
+    }
+
     QFile jsonFile(file);
 
     if (!jsonFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        KMessageBox::sorry(this->widget(), i18n("A problem occurred when loading the Layout.\n%1", jsonFile.fileName()));
+        KMessageBox::error(this->widget(), i18nc("@label:textbox", "A problem occurred when loading the Layout.\n%1", jsonFile.fileName()));
     }
     auto json = QJsonDocument::fromJson(jsonFile.readAll());
-    if (!json.isEmpty()){
+    if (!json.isEmpty()) {
         auto splitter = restoreSessionsSplitterRecurse(json.object(), this, false);
         _viewContainer->addSplitter(splitter, _viewContainer->count());
     }
 }
-void ViewManager::loadLayoutFile() {
-
-    loadLayout(QFileDialog::getOpenFileName(this->widget(), i18n("Open File"), QStringLiteral("~/"),
-                i18n("Konsole View Layout (*.json)")));
+void ViewManager::loadLayoutFile()
+{
+    loadLayout(QFileDialog::getOpenFileName(this->widget(),
+                                            i18nc("@title:window", "Load Tab Layout"),
+                                            QStringLiteral("~/"),
+                                            i18nc("@item:inlistbox", "Konsole View Layout (*.json)")));
 }
 
 void ViewManager::restoreSessions(const KConfigGroup &group)
 {
     const auto tabList = group.readEntry("Tabs", QByteArray("[]"));
     const auto jsonTabs = QJsonDocument::fromJson(tabList).array();
-    for (const auto& jsonSplitter : jsonTabs) {
+    for (const auto &jsonSplitter : jsonTabs) {
         auto topLevelSplitter = restoreSessionsSplitterRecurse(jsonSplitter.toObject(), this, true);
         _viewContainer->addSplitter(topLevelSplitter, _viewContainer->count());
     }
@@ -1114,7 +1364,7 @@ void ViewManager::setCurrentSession(int sessionId)
 
         auto *splitter = qobject_cast<ViewSplitter *>(display->parent());
         if (splitter != nullptr) {
-                _viewContainer->setCurrentWidget(splitter->getToplevelSplitter());
+            _viewContainer->setCurrentWidget(splitter->getToplevelSplitter());
         }
     }
 }
@@ -1132,7 +1382,7 @@ int ViewManager::newSession(const QString &profile)
 int ViewManager::newSession(const QString &profile, const QString &directory)
 {
     Profile::Ptr profileptr = ProfileManager::instance()->defaultProfile();
-    if(!profile.isEmpty()) {
+    if (!profile.isEmpty()) {
         const QList<Profile::Ptr> profilelist = ProfileManager::instance()->allProfiles();
 
         for (const auto &i : profilelist) {
@@ -1198,14 +1448,222 @@ void ViewManager::setTabWidthToText(bool setTabWidthToText)
     _viewContainer->tabBar()->update();
 }
 
-void ViewManager::setNavigationVisibility(NavigationVisibility navigationVisibility) {
+QStringList ViewManager::viewHierarchy()
+{
+    QStringList list;
+
+    for (int i = 0; i < _viewContainer->count(); ++i) {
+        list.append(_viewContainer->viewSplitterAt(i)->getChildWidgetsLayout());
+    }
+
+    return list;
+}
+
+QList<double> ViewManager::getSplitProportions(int splitterId)
+{
+    auto splitter = _viewContainer->findSplitter(splitterId);
+    if (splitter == nullptr)
+        return QList<double>();
+
+    int totalSize = 0;
+    QList<double> percentages;
+
+    for (auto size : splitter->sizes()) {
+        totalSize += size;
+    }
+
+    if (totalSize == 0)
+        return QList<double>();
+
+    for (auto size : splitter->sizes()) {
+        percentages.append((size / static_cast<double>(totalSize)) * 100);
+    }
+
+    return percentages;
+}
+
+bool ViewManager::createSplit(int viewId, bool horizontalSplit)
+{
+    if (auto view = findTerminalDisplay(viewId)) {
+        setCurrentView(view);
+        splitView(horizontalSplit ? Qt::Horizontal : Qt::Vertical, false);
+        return true;
+    }
+
+    return false;
+}
+
+bool ViewManager::createSplitWithExisting(int targetSplitterId, QStringList widgetInfos, int idx, bool horizontalSplit)
+{
+    auto targetSplitter = _viewContainer->findSplitter(targetSplitterId);
+    if (targetSplitter == nullptr || idx < 0)
+        return false;
+
+    QVector<QWidget *> linearLayout;
+    QList<int> forbiddenSplitters, forbiddenViews;
+
+    // specify that top level splitters should not be used as children for created splittter
+    for (int i = 0; i < _viewContainer->count(); ++i) {
+        forbiddenSplitters.append(_viewContainer->viewSplitterAt(i)->id());
+    }
+
+    // specify that parent splitters of the splitter with targetSplitterId id should not be used
+    // as children for created splitter
+    for (auto splitter = targetSplitter; splitter != targetSplitter->getToplevelSplitter(); splitter = qobject_cast<ViewSplitter *>(splitter->parentWidget())) {
+        forbiddenSplitters.append(splitter->id());
+    }
+
+    // to make positioning clearer by avoiding situations where
+    // e.g. splitter to be created is at index x of targetSplitter
+    // and some direct children of targetSplitter are used as
+    // children of created splitter, causing the final position
+    // of created splitter to may not be at x
+    for (int i = 0; i < targetSplitter->count(); ++i) {
+        auto w = targetSplitter->widget(i);
+
+        if (auto s = qobject_cast<ViewSplitter *>(w))
+            forbiddenSplitters.append(s->id());
+        else
+            forbiddenViews.append(qobject_cast<TerminalDisplay *>(w)->id());
+    }
+
+    for (auto &info : widgetInfos) {
+        auto typeAndId = info.split(QLatin1Char('-'));
+        if (typeAndId.size() != 2)
+            return false;
+
+        int id = typeAndId[1].toInt();
+        QChar type = typeAndId[0][0];
+
+        if (type == QLatin1Char('s') && !forbiddenSplitters.removeOne(id)) {
+            if (auto s = _viewContainer->findSplitter(id)) {
+                linearLayout.append(s);
+                continue;
+            }
+        } else if (type == QLatin1Char('v') && !forbiddenViews.removeOne(id)) {
+            if (auto v = findTerminalDisplay(id)) {
+                linearLayout.append(v);
+                continue;
+            }
+        }
+
+        return false;
+    }
+
+    if (linearLayout.count() == 1) {
+        if (auto onlyChildSplitter = qobject_cast<ViewSplitter *>(linearLayout[0])) {
+            targetSplitter->addSplitter(onlyChildSplitter, idx);
+        } else {
+            auto onlyChildView = qobject_cast<TerminalDisplay *>(linearLayout[0]);
+            targetSplitter->addTerminalDisplay(onlyChildView, idx);
+        }
+    } else {
+        ViewSplitter *createdSplitter = new ViewSplitter();
+        createdSplitter->setOrientation(horizontalSplit ? Qt::Horizontal : Qt::Vertical);
+
+        for (auto widget : linearLayout) {
+            if (auto s = qobject_cast<ViewSplitter *>(widget))
+                createdSplitter->addSplitter(s);
+            else
+                createdSplitter->addTerminalDisplay(qobject_cast<TerminalDisplay *>(widget));
+        }
+
+        targetSplitter->addSplitter(createdSplitter, idx);
+    }
+
+    setCurrentView(targetSplitter->activeTerminalDisplay());
+    return true;
+}
+
+bool ViewManager::setCurrentView(int viewId)
+{
+    if (auto view = findTerminalDisplay(viewId)) {
+        setCurrentView(view);
+        return true;
+    }
+
+    return false;
+}
+
+bool ViewManager::resizeSplits(int splitterId, QList<double> percentages)
+{
+    auto splitter = _viewContainer->findSplitter(splitterId);
+    int totalP = 0;
+
+    for (auto p : percentages) {
+        if (p < 1)
+            return false;
+
+        totalP += p;
+    }
+
+    // make sure that the sum of percentages is very close
+    // to but not exceeding 100. above 99% but less than 100 %
+    // seems like good constraint
+    if (splitter == nullptr || percentages.count() != splitter->sizes().count() || totalP > 100 || totalP < 99)
+        return false;
+
+    int sum = 0;
+    QList<int> newSizes;
+
+    for (int size : splitter->sizes()) {
+        sum += size;
+    }
+
+    for (int i = 0; i < percentages.count(); ++i) {
+        newSizes.append(static_cast<int>(sum * percentages.at(i)));
+    }
+
+    splitter->setSizes(newSizes);
+    setCurrentView(splitter->activeTerminalDisplay());
+    return true;
+}
+
+bool ViewManager::moveSplitter(int splitterId, int targetSplitterId, int idx)
+{
+    auto splitter = _viewContainer->findSplitter(splitterId);
+    auto targetSplitter = _viewContainer->findSplitter(targetSplitterId);
+
+    if (splitter == nullptr || targetSplitter == nullptr || idx < 0)
+        return false;
+
+    for (auto s = targetSplitter; s != s->getToplevelSplitter(); s = qobject_cast<ViewSplitter *>(s->parentWidget())) {
+        if (s == splitter)
+            return false;
+    }
+
+    for (int i = 0; i < _viewContainer->count(); ++i) {
+        if (splitter == _viewContainer->viewSplitterAt(i))
+            return false;
+    }
+
+    targetSplitter->addSplitter(splitter, idx);
+    setCurrentView(splitter->activeTerminalDisplay());
+    return true;
+}
+
+bool ViewManager::moveView(int viewId, int targetSplitterId, int idx)
+{
+    auto view = findTerminalDisplay(viewId);
+    auto targetSplitter = _viewContainer->findSplitter(targetSplitterId);
+
+    if (view == nullptr || targetSplitter == nullptr || idx < 0)
+        return false;
+
+    targetSplitter->addTerminalDisplay(view, idx);
+    setCurrentView(view);
+    return true;
+}
+
+void ViewManager::setNavigationVisibility(NavigationVisibility navigationVisibility)
+{
     if (_navigationVisibility != navigationVisibility) {
         _navigationVisibility = navigationVisibility;
         _viewContainer->setNavigationVisibility(navigationVisibility);
     }
 }
 
-void ViewManager::updateTerminalDisplayHistory(TerminalDisplay* terminalDisplay, bool remove)
+void ViewManager::updateTerminalDisplayHistory(TerminalDisplay *terminalDisplay, bool remove)
 {
     if (terminalDisplay == nullptr) {
         if (_terminalDisplayHistoryIndex >= 0) {
@@ -1236,10 +1694,8 @@ void ViewManager::updateTerminalDisplayHistory(TerminalDisplay* terminalDisplay,
 
 void ViewManager::registerTerminal(TerminalDisplay *terminal)
 {
-    connect(terminal, &TerminalDisplay::requestToggleExpansion,
-            _viewContainer, &TabbedViewContainer::toggleMaximizeCurrentTerminal, Qt::UniqueConnection);
-    connect(terminal, &TerminalDisplay::requestMoveToNewTab,
-            _viewContainer, &TabbedViewContainer::moveToNewTab, Qt::UniqueConnection);
+    connect(terminal, &TerminalDisplay::requestToggleExpansion, _viewContainer, &TabbedViewContainer::toggleMaximizeCurrentTerminal, Qt::UniqueConnection);
+    connect(terminal, &TerminalDisplay::requestMoveToNewTab, _viewContainer, &TabbedViewContainer::moveToNewTab, Qt::UniqueConnection);
 }
 
 void ViewManager::unregisterTerminal(TerminalDisplay *terminal)
@@ -1247,3 +1703,5 @@ void ViewManager::unregisterTerminal(TerminalDisplay *terminal)
     disconnect(terminal, &TerminalDisplay::requestToggleExpansion, nullptr, nullptr);
     disconnect(terminal, &TerminalDisplay::requestMoveToNewTab, nullptr, nullptr);
 }
+
+#include "moc_ViewManager.cpp"

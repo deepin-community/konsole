@@ -41,7 +41,7 @@
 <holder>&Jonathan.Singer;</holder>
 </copyright>
 <copyright>
-    <year>2005</year><year>2008</year><year>2009</year><year>2010</year><year>2011</year><year>2014</year><year>2016</year><year>2017</year><year>2018</year><year>2020</year>
+    <year>2005</year><year>2008</year><year>2009</year><year>2010</year><year>2011</year><year>2014</year><year>2016</year><year>2017</year><year>2018</year><year>2020</year><year>2021</year>
 <holder>&Kurt.Hindenburg;</holder>
 </copyright>
 
@@ -52,8 +52,8 @@
 
 <legalnotice>&FDLNotice;</legalnotice>
 
-<date>2021-04-25</date>
-<releaseinfo>Applications 21.08</releaseinfo>
+<date>2024-04-23</date>
+<releaseinfo>KDE Gear 24.05</releaseinfo>
 
 <abstract><para>&konsole; is &kde;'s terminal emulator.</para></abstract>
 
@@ -110,6 +110,33 @@ to open this window).
 
 </sect1>
 
+<sect1 id="selection">
+<title>Selection Mode</title>
+<para>&konsole; has a selection by keyboard mode. In this mode it is possible to move around the scrollback and select text
+without the mouse.</para>
+
+<para>
+Enter and leave this mode by using the keyboard shortcut (<keycombo action="simul">&Ctrl;&Shift;<keycap>D</keycap></keycombo> by default).
+</para>
+
+<para>
+<keycap>Esc</keycap> also leaves the keyboard selection mode.
+</para>
+
+<para>
+Moving the cursor: Arrows, <keycap>PageUp</keycap>, <keycap>PageDown</keycap>, <keycap>Home</keycap>, <keycap>End</keycap>.
+</para>
+
+<para>Moving the cursor <application>vi</application> style: h,j,k,l, to move one character, <keycap>Ctrl</keycap>+b,f,u,d for page up/down or half page up/down.</para>
+
+<para>
+Select text by using <keycap>Ctrl</keycap> or <keycap>Shift</keycap> with arrows, or by using <keycap>V</keycap> to start selection, moving the cursor and then <keycap>V</keycap> again to end selection.
+<keycombo>&Shift;<keycap>V</keycap></keycombo> selects whole lines, instead of characters.
+</para>
+
+</sect1>
+
+
 <sect1 id="profiles">
 <title>Profiles</title>
 <para>Profiles allow the user to quickly and easily automate the running
@@ -153,12 +180,6 @@ is now available in the <guilabel>Manage Profiles...</guilabel> dialog.
 </para></listitem>
 
 </orderedlist>
-</para>
-
-<para>
-Any profiles which have <guilabel>Show in Menu</guilabel> checked will be listed by their name in the
-<menuchoice><guimenu>File</guimenu><guisubmenu>New Tab</guisubmenu></menuchoice> menu.
-There will be no submenu if only the default profile is to be shown.
 </para>
 
 </sect1>
@@ -348,6 +369,152 @@ on the <guilabel>Mouse</guilabel> tab in the profile settings dialog.
 
 </sect1>
 
+<sect1 id="semantic-shell-integration">
+<title>Semantic Shell Integration</title>
+
+<para>A shell program running in Konsole may emit escape sequences that partition the text
+displayed into three types: shell prompt, user input and command output. Using this semantic information enables
+various enhancements in Konsole.
+
+<itemizedlist>
+<listitem><para>
+<keycombo action="simul">&Ctrl;&Shift;<keycap>PgUp</keycap></keycombo>
+and
+<keycombo action="simul">&Ctrl;&Shift;<keycap>PgDown</keycap></keycombo>
+scroll up/down to previous/next command prompt.</para></listitem>
+<listitem><para>Visual hints:</para>
+<itemizedlist>
+<listitem><para>
+A line is displayed above each prompt, prompt colors are less intense,
+and output colors are more intense.
+</para></listitem>
+<listitem><para>
+A red bar is displayed to the left of input and output lines of commands that resulted in error
+</para></listitem>
+<listitem><para>
+A red background for input and output lines of commands that resulted in error
+</para></listitem>
+<listitem><para>
+A gray bar is displayed to the left of the input and output lines of every other command.
+</para></listitem>
+<listitem><para>
+A gray background for the input and output lines of every other command.
+</para></listitem>
+</itemizedlist>
+<para>
+Each of those may be configured to never show, always show, or only when URL hints are shown. The configuration is in the
+<guilabel>Semantic Integration</guilabel> tab of the <guilabel>General</guilabel> page of the profile configuration
+window.
+</para></listitem>
+
+<listitem><para>
+Context menu options
+<guimenuitem>Copy user input</guimenuitem>,
+<guimenuitem>Copy command output</guimenuitem>, and
+<guimenuitem>Copy except prompt</guimenuitem>
+may be used to filter selection when it is copied to the clipboard.
+</para></listitem>
+<listitem><para>When selection is empty, copy to clipboard action copies the current input line if it is not empty,
+or the last output if there is no current input.
+</para></listitem>
+<listitem><para>Pressing Up/Down arrow when editing a long input, will instead place the cursor one line up/down by
+sending the appropriate number of Left/Right key events to the shell. Configurable in the profile settings.</para></listitem>
+<listitem><para>Clicking the mouse on text input will place the cursor in the clicked location. Configurable in the profile settings.</para></listitem>
+<listitem><para>Pressing the &Ctrl; key while triple clicking the mouse on the output of a command, selects the whole output of that command.</para></listitem>
+</itemizedlist>
+</para>
+
+<para>
+Semantic shell integration needs to be setup in the shell.
+Pressing <keycombo>&Ctrl;&Alt;<keycap>]</keycap></keycombo> will paste the necessary commands needed in bash.
+For other shells, such as fish, zsh, python, etc. consult the relevant program's documentation.
+</para>
+
+</sect1>
+
+
+<sect1 id="complex-text-rendering">
+<title>Complex Text Layout</title>
+
+<para>
+In the <guilabel>Complex Text Layout</guilabel> tab of the <guilabel>Appearance</guilabel> page in the  <guilabel>Edit Profile</guilabel> dialog, you will find options that control
+the rendering of text.
+</para>
+
+<para>
+<itemizedlist>
+<listitem><para>
+<guilabel>Word mode</guilabel> - in this mode (some) strings are displayed in the screen as a whole, instead of a character at a time.
+This allows Qt to render text correctly when the shape of a character depends on the characters before or after it. This might result in incorrect position of some characters.
+</para><para>
+Spaces always break strings, so they are always in the correct positions. This ensures that characters are never too far from their correct position.
+</para></listitem>
+
+<listitem><para>
+<guilabel>Use the same attributes for each whole word</guilabel> - When this is enabled, words are rendered with the same attributes (text color, bold, italic, etc.). If an attribute changes mid-word, it will only take effect after the end of the word. When this is disabled, a new word starts when attributes change. This results in characters changing shape and position when moving the cursor or selecting text.
+</para></listitem>
+
+<listitem><para>
+<guilabel>ASCII characters</guilabel> -
+Group ASCII characters into words as described above. The most noticeable effect of this option is that enabling this shows programming ligatures
+(for fonts that support them). E.g. the string &lt;= may be displayed as ⩽.
+</para></listitem>
+
+<listitem><para>
+<guilabel>Brahmic scripts characters</guilabel> -
+Group Brahmic characters as described above. Without this option (depending on the font) some words may not be connected as they should. With this enabled Brahmic characters may appear out of position. E.g. the third character in the second line might not appear directly under the third character in the first line.
+</para></listitem>
+
+<listitem><para>
+<guilabel>Emoji Font:</guilabel> -
+This allows specifying the font to use for Unicode Emoji characters. If not set, the default profile font will be used, or some fallback font may be used by the system if the glyphs are missing from this font.
+</para></listitem>
+
+<listitem><para>
+<guilabel>Bi-Directional text rendering</guilabel> -
+Reorder right to left characters so Arabic and Hebrew texts appear correctly.
+</para></listitem>
+
+<listitem><para>
+<guilabel>force LTR line direction</guilabel> -
+Lines are always Left to right. Without this, each line's direction is determined by the first character with strong directionality.
+</para></listitem>
+
+<listitem><para>
+<guilabel>Table characters BiDi mode override</guilabel> -
+Consider graphic table characters as strong LTR characters. This allows table containing RTL characters to display correctly, but might cause incorrect order if those characters are used in RTL texts.
+</para></listitem>
+
+<listitem><para>
+<guilabel>Override wcwidth</guilabel> -
+Problematic characters follow Unicode standard, rather than glibc's wcwidth(). Currently only soft hyphen (Unicode 0x00AD) which has wcwidth of 1 and Unicode width of 0 is affected by this option. Generally, this option should be disabled when mainly using those characters on the command line, and enabled when they are only displayed.
+</para></listitem>
+
+</itemizedlist>
+</para>
+</sect1>
+
+<sect1 id="visualhints">
+<title>Visual Hints</title>
+<para>
+In addition to the various visual hints described in <xref linkend="semantic-shell-integration"/>, &konsole; has other visual hints:
+</para>
+
+<itemizedlist>
+<listitem><para>
+A vertical line at column 80 (or another). This is configured in the <guilabel>Miscellaneous</guilabel> tab of the <guilabel>Appearance</guilabel> page in the
+<guilabel>Edit Profile</guilabel> dialog.
+</para></listitem>
+
+<listitem><para> Line numbers may be displayed as an overlay of the terminal text. Line numbers appear in red on the right end of each line.
+The line are numbered consecutively from the first (top) line in the scrollback. Displaying the line numbers can be configured in
+the <guilabel>Advanced</guilabel> page in the <guilabel>Edit Profile</guilabel> dialog.
+Cycling between the three displayed modes can also be done by a keyboard shortcut. The default shortcut is
+<keycombo>&Ctrl;&Alt;<keycap>\</keycap></keycombo>
+</para></listitem>
+</itemizedlist>
+</sect1>
+
 </chapter>
 
 <chapter id="commandreference">
@@ -387,9 +554,11 @@ to show or hide the menubar.
 <guimenu>File</guimenu><guimenuitem>New Tab</guimenuitem></menuchoice>
 </term>
 <listitem><para><action>Opens a new tab with the default profile</action>
-<note><para>&konsole; ships with a default profile.
-Any new profiles added by the user will be listed in the submenu.
-There will be no submenu if only the default profile is to be shown.
+<note><para>
+The first profile in the submenu will always be "Default" which is the
+built-in profile.
+All other profiles will be listed below that in alphabetical order.
+The user specified default profile will be in bold type.
 </para></note>
 </para></listitem></varlistentry>
 
@@ -435,9 +604,9 @@ at the current directory</action>.  By default, that is
 <term><menuchoice>
 <shortcut><keycombo action="simul">&Ctrl;&Shift;<keycap>W</keycap></keycombo></shortcut>
 <guimenu>File</guimenu>
-<guimenuitem>Close Tab</guimenuitem></menuchoice>
+<guimenuitem>Close Session</guimenuitem></menuchoice>
 </term>
-<listitem><para><action>Closes the current tab</action>
+<listitem><para><action>Closes the current session</action>
 </para></listitem>
 </varlistentry>
 
@@ -449,12 +618,8 @@ at the current directory</action>.  By default, that is
 </term>
 <listitem><para><action>Quits &konsole;</action></para>
 <note><para>&konsole; will display a confirmation dialog if there is more than one
-tab open.  This dialog can be disabled by clicking on the <guibutton>Do not ask again</guibutton> checkbox.
-</para>
-<para>If you want to get the confirmation dialog get back, delete the entry
-<screen>[Notification Messages]
-CloseAllTabs=true</screen>
-in <filename>$<envar>XDG_CONFIG_HOME</envar>/konsolerc</filename>.
+session open or if there are certain programs running in any session.
+These dialogs can be disabled by clicking on the <guibutton>Do not ask again</guibutton> checkbox.
 </para>
 </note>
 </listitem>
@@ -678,24 +843,6 @@ Any output on one view is duplicated in the other view.
 
 <varlistentry>
 <term><menuchoice>
-<shortcut><keycombo action="simul">&Ctrl;&Shift;<keycap>X</keycap></keycombo></shortcut>
-<guimenu>View</guimenu><guisubmenu>Split View</guisubmenu><guimenuitem>Close Active</guimenuitem></menuchoice>
-</term>
-<listitem><para><action>Closes the current view</action>
-</para></listitem>
-</varlistentry>
-
-<varlistentry>
-<term><menuchoice>
-<shortcut><keycombo action="simul">&Ctrl;&Shift;<keycap>O</keycap></keycombo></shortcut>
-<guimenu>View</guimenu><guisubmenu>Split View</guisubmenu><guimenuitem>Close Others</guimenuitem></menuchoice>
-</term>
-<listitem><para><action>Closes all non-current views</action>
-</para></listitem>
-</varlistentry>
-
-<varlistentry>
-<term><menuchoice>
 <shortcut><keycombo action="simul">&Ctrl;&Shift;<keycap>]</keycap></keycombo></shortcut>
 <guimenu>View</guimenu><guisubmenu>Split View</guisubmenu><guimenuitem>Expand View</guimenuitem></menuchoice>
 </term>
@@ -712,6 +859,23 @@ Any output on one view is duplicated in the other view.
 </para></listitem>
 </varlistentry>
 
+<varlistentry>
+<term><menuchoice>
+<shortcut><keycombo action="simul">&Ctrl;&Shift;<keycap>E</keycap></keycombo></shortcut>
+<guimenu>View</guimenu><guisubmenu>Split View</guisubmenu><guimenuitem>Toggle maximize current view</guimenuitem></menuchoice>
+</term>
+<listitem><para><action>Toggles the current view between current size and the maximize size</action>
+</para></listitem>
+</varlistentry>
+
+<varlistentry>
+<term><menuchoice>
+<shortcut><keycombo action="simul">&Ctrl;&Shift;<keycap>\</keycap></keycombo></shortcut>
+<guimenu>View</guimenu><guisubmenu>Split View</guisubmenu><guimenuitem>Equal size to all views</guimenuitem></menuchoice>
+</term>
+<listitem><para><action>Sets the same size for all views</action>
+</para></listitem>
+</varlistentry>
 
 <varlistentry>
 <term><menuchoice>
@@ -736,7 +900,7 @@ separate window</action>
 </para></listitem>
 </varlistentry>
 
-<varlistentry>
+<varlistentry id="save-layout">
 <term><menuchoice>
 <guimenu>View</guimenu><guimenuitem>Save tab layout to file</guimenuitem></menuchoice>
 </term>
@@ -752,6 +916,25 @@ separate window</action>
 <listitem><para><action>Allows you to load one of your favorite view layouts from the layout file that
             has been saved using the <menuchoice><guimenu>View</guimenu><guimenuitem>Save tab layout to file</guimenuitem></menuchoice>
 menu item earlier.</action> The default layouts (2x2, 2x1, and 1x2) can be loaded via toolbar.
+</para></listitem>
+</varlistentry>
+
+<varlistentry>
+<term><menuchoice>
+<guimenu>View</guimenu><guimenuitem>One-shot monitors</guimenuitem></menuchoice></term>
+<listitem><para><action>The following monitors only notify once, and are then disabled.  </action>
+</para></listitem>
+</varlistentry>
+
+<varlistentry>
+<term><menuchoice>
+<shortcut><keycombo action="simul">&Ctrl;&Shift;<keycap>R</keycap></keycombo></shortcut>
+<guimenu>View</guimenu><guimenuitem>Monitor for
+Prompt</guimenuitem></menuchoice></term>
+<listitem><para><action>Toggles the monitoring of the current tab for
+a shell prompt.</action>
+</para><para>
+When a shell prompt is displayed, &konsole; will show a notification. This option is shown only when semantic integration is enabled in the shell.
 </para></listitem>
 </varlistentry>
 
@@ -902,6 +1085,16 @@ Currently, &konsole; accepts the following:
 </variablelist>
 </sect2>
 
+<sect2 id="plugins-menu">
+<title>Plugins Menu</title>
+
+<para>Any installed plugins will be listed or
+"No plugins available"
+</para>
+
+</sect2>
+
+
 <sect2 id="settings-menu">
 <title>Settings Menu</title>
 <variablelist>
@@ -926,6 +1119,14 @@ Current Profile...</guimenuitem></menuchoice></term>
 <term><menuchoice><guimenu>Settings</guimenu><guimenuitem>Manage
 Profiles...</guimenuitem></menuchoice></term>
 <listitem><para><action>Opens an editor for managing profiles</action>
+</para>
+</listitem>
+</varlistentry>
+
+<varlistentry>
+<term><menuchoice><guimenu>Settings</guimenu><guimenuitem>Window
+Color Scheme</guimenuitem></menuchoice></term>
+<listitem><para><action>Change &konsole;'s &GUI; to the specified scheme</action>
 </para>
 </listitem>
 </varlistentry>
@@ -1216,8 +1417,13 @@ instead of the default profile.</para></listitem>
 </varlistentry>
 
 <varlistentry>
-<term><option>--fallback-profile</option></term>
-<listitem><para>Use the internal FALLBACK profile. This option is a shortcut for <option>--profile</option> <parameter>FALLBACK/</parameter>.<!--FIXME what is the internal Fallback profile--></para></listitem>
+<term><option>--layout</option> <parameter>file</parameter></term>
+<listitem><para><action>Start &konsole;</action> using a <link linkend="save-layout">saved &JSON; layout file</link>.</para></listitem>
+</varlistentry>
+
+<varlistentry>
+<term><option>--builtin-profile</option></term>
+<listitem><para>Use the built-in profile instead of the current default profile.</para></listitem>
 </varlistentry>
 
 <varlistentry>
@@ -1345,7 +1551,7 @@ For more information, please visit
 
 </variablelist>
 
-<para>&konsole; also accepts generic &Qt; and &kf5-full; options, see man pages qt5options and kf5options.</para>
+<para>&konsole; also accepts generic &Qt; and &kf6-full; options, see man pages qt6options and kf6options.</para>
 
 </chapter>
 

@@ -10,31 +10,35 @@
 #define SESSION_H
 
 // Qt
-#include <QStringList>
 #include <QHash>
-#include <QUuid>
-#include <QSize>
+#include <QLoggingCategory>
 #include <QProcess>
-#include <QWidget>
+#include <QSize>
+#include <QStringList>
 #include <QUrl>
+#include <QUuid>
+#include <QWidget>
 
 // Konsole
-#include "konsolesession_export.h"
-#include "config-konsole.h"
 #include "Shortcut_p.h"
+#include "config-konsole.h"
+#include "konsoleprivate_export.h"
 
 class QColor;
+class QTextCodec;
 
 class KConfigGroup;
 class KProcess;
 
-namespace Konsole {
+namespace Konsole
+{
 class Emulation;
 class Pty;
 class ProcessInfo;
 class TerminalDisplay;
 class ZModemDialog;
 class HistoryType;
+class SessionController;
 
 /**
  * Represents a terminal session consisting of a pseudo-teletype and a terminal emulation.
@@ -47,7 +51,7 @@ class HistoryType;
  * or send input to the program in the terminal in the form of keypresses and mouse
  * activity.
  */
-class KONSOLESESSION_EXPORT Session : public QObject
+class KONSOLEPRIVATE_EXPORT Session : public QObject
 {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.kde.konsole.Session")
@@ -73,6 +77,9 @@ public:
      */
     explicit Session(QObject *parent = nullptr);
     ~Session() override;
+
+    /* Returns the process info so the plugins can peek at it's name */
+    ProcessInfo *getProcessInfo();
 
     /**
      * Connect to an existing terminal.  When a new Session() is constructed it
@@ -145,7 +152,7 @@ public:
          * Tab title format used session currently contains
          * a connection to a remote computer (via SSH)
          */
-        RemoteTabTitle
+        RemoteTabTitle,
     };
 
     /**
@@ -169,7 +176,7 @@ public:
 
     /**
      * Sets the color user by this session for tab.
-     * 
+     *
      * @param color The background color for the tab.
      */
     void setColor(const QColor &color);
@@ -256,7 +263,7 @@ public:
         /** The name of the session. */
         NameRole,
         /** The title of the session which is displayed in tabs etc. */
-        DisplayedTitleRole
+        DisplayedTitleRole,
     };
 
     /**
@@ -308,7 +315,19 @@ public:
     /** See setAutoClose() */
     bool autoClose() const;
 
-    /** Returns true if the user has started a program in the session. */
+    /**
+     * Returns true if the user has started a program in the session.
+     * Examples of what counts as a "program" are:
+     * - `vim` (interactive, blocks the shell)
+     * - `find /` (non-interactive, potentially long-running, blocks the shell)
+     * - a sub-shell started by hand (e.g. running `/bin/bash` from the shell in the session)
+     * **Non** examples are:
+     * - the shell started by the session (e.g. `/bin/bash`)
+     * - backgrounded processes (e.g. `find / &`)
+     *
+     * If all processes in the session have exited already, returns false.
+     *
+     */
     bool isForegroundProcessActive();
 
     /** Returns the name of the current foreground process. */
@@ -357,24 +376,22 @@ public:
     }
 
     /**
-      * Possible values of the @p what parameter for setSessionAttribute().
-      * See the "Operating System Commands" section at:
-      * https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Operating-System-Commands
-      */
+     * Possible values of the @p what parameter for setSessionAttribute().
+     * See the "Operating System Commands" section at:
+     * https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Operating-System-Commands
+     */
     enum SessionAttributes {
         IconNameAndWindowTitle = 0,
         IconName = 1,
         WindowTitle = 2,
-        CurrentDirectory = 7,         // From VTE (supposedly 6 was for dir, 7 for file, but whatever)
+        CurrentDirectory = 7, // From VTE (supposedly 6 was for dir, 7 for file, but whatever)
         TextColor = 10,
         BackgroundColor = 11,
-        SessionName = 30,             // Non-standard
-        SessionIcon = 32,             // Non-standard
-        ProfileChange = 50            // this clashes with Xterm's font change command
+        SessionName = 30, // Non-standard
+        SessionIcon = 32, // Non-standard
+        SessionColor = 34, // Non-standard
+        ProfileChange = 50, // this clashes with Xterm's font change command
     };
-
-    // Sets the text codec used by this sessions terminal emulation.
-    void setCodec(QTextCodec *codec);
 
     // session management
     void saveSession(KConfigGroup &group);
@@ -382,12 +399,15 @@ public:
 
     void sendSignal(int signal);
 
-    void reportColor(SessionAttributes r, const QColor& c, uint terminator);
+    void reportColor(SessionAttributes r, const QColor &c, uint terminator);
     void reportForegroundColor(const QColor &c, uint terminator);
     void reportBackgroundColor(const QColor &c, uint terminator);
 
     bool isReadOnly() const;
     void setReadOnly(bool readOnly);
+
+    bool getSelectMode() const;
+    void setSelectMode(bool mode);
 
     // Returns true if the current screen is the secondary/alternate one
     // or false if it's the primary/normal buffer
@@ -404,7 +424,14 @@ public:
     Q_DECLARE_FLAGS(Notifications, Notification)
 
     /** Returns active notifications. */
-    Notifications activeNotifications() const { return _activeNotifications; }
+    Notifications activeNotifications() const
+    {
+        return _activeNotifications;
+    }
+
+    // checks that the binary 'program' is available and can be executed
+    // returns the binary name if available or an empty string otherwise
+    static QString checkProgram(const QString &program);
 
 public Q_SLOTS:
 
@@ -438,7 +465,7 @@ public Q_SLOTS:
      * Closes the terminal session. It kills the terminal process by calling
      * closeInNormalWay() and, optionally, closeInForceWay().
      */
-    //Q_SCRIPTABLE void close(); // This cause the menu issues bko 185466
+    // Q_SCRIPTABLE void close(); // This cause the menu issues bko 185466
     void close();
 
     /**
@@ -469,6 +496,17 @@ public Q_SLOTS:
      * @param caption The text part of the terminal command
      */
     void setSessionAttribute(int what, const QString &caption);
+
+    /**
+     * Enables monitoring for a shell prompt in the session.
+     * This will cause notifySessionState() to be emitted
+     * with the NOTIFYACTIVITY state flag when a prompt is shown
+     * (requires semantic shell support).
+     */
+    Q_SCRIPTABLE void setMonitorPrompt(bool);
+
+    /** Returns true if monitoring for prompt is enabled. */
+    Q_SCRIPTABLE bool isMonitorPrompt() const;
 
     /**
      * Enables monitoring for activity in the session.
@@ -514,7 +552,7 @@ public Q_SLOTS:
      */
     void sendTextToTerminal(const QString &text, const QChar &eol = QChar()) const;
 
-#if defined(REMOVE_SENDTEXT_RUNCOMMAND_DBUS_METHODS)
+#if REMOVE_SENDTEXT_RUNCOMMAND_DBUS_METHODS
     void sendText(const QString &text) const;
 #else
     Q_SCRIPTABLE void sendText(const QString &text) const;
@@ -523,7 +561,7 @@ public Q_SLOTS:
     /**
      * Sends @p command to the current foreground terminal program.
      */
-#if defined(REMOVE_SENDTEXT_RUNCOMMAND_DBUS_METHODS)
+#if REMOVE_SENDTEXT_RUNCOMMAND_DBUS_METHODS
     void runCommand(const QString &command) const;
 #else
     Q_SCRIPTABLE void runCommand(const QString &command) const;
@@ -537,9 +575,9 @@ public Q_SLOTS:
     Q_SCRIPTABLE void sendMouseEvent(int buttons, int column, int line, int eventType);
 
     /**
-    * Returns the process id of the terminal process.
-    * This is the id used by the system API to refer to the process.
-    */
+     * Returns the process id of the terminal process.
+     * This is the id used by the system API to refer to the process.
+     */
     Q_SCRIPTABLE int processId() const;
 
     /**
@@ -550,9 +588,9 @@ public Q_SLOTS:
     Q_SCRIPTABLE int foregroundProcessId();
 
     /** Sets the text codec used by this sessions terminal emulation.
-      * Overloaded to accept a QByteArray for convenience since DBus
-      * does not accept QTextCodec directly.
-      */
+     * Overloaded to accept a QByteArray for convenience since DBus
+     * does not accept QTextCodec directly.
+     */
     Q_SCRIPTABLE bool setCodec(const QByteArray &name);
 
     /** Returns the codec used to decode incoming characters in this
@@ -575,10 +613,10 @@ public Q_SLOTS:
     Q_SCRIPTABLE QString title(int role) const;
 
     /** Returns the "friendly" version of the QUuid of this session.
-    * This is a QUuid with the braces and dashes removed, so it cannot be
-    * used to construct a new QUuid. The same text appears in the
-    * SHELL_SESSION_ID environment variable.
-    */
+     * This is a QUuid with the braces and dashes removed, so it cannot be
+     * used to construct a new QUuid. The same text appears in the
+     * SHELL_SESSION_ID environment variable.
+     */
     Q_SCRIPTABLE QString shellSessionId() const;
 
     /** Sets the session's tab title format for the specified @p context to @p format.
@@ -622,6 +660,69 @@ public Q_SLOTS:
      */
     Q_SCRIPTABLE QString profile();
 
+    /**
+     * Sets that input should be copied to all sessions in current window.
+     * Returns false if fail.
+     */
+    Q_SCRIPTABLE bool copyInputToAllSessions();
+
+    /**
+     * Sets that input should be copied to sessions whose ids are described in the list.
+     * Returns false if fail.
+     */
+    /* NOTE: not all ways of calling dbus can handle "ai" QList<int>
+        Does not work AFAIK: qdbus6, qdbusviewer6, busctl
+        Works: dbus-send, gdbus
+        See examples in ViewManager.h
+    */
+    Q_SCRIPTABLE bool copyInputToSessions(QList<int> sessions);
+
+    /**
+     * Sets that input should not be copied to any other sessions.
+     * Returns false if fail.
+     */
+    Q_SCRIPTABLE bool copyInputToNone();
+
+    /**
+     * Returns a list of ids of sessions which copy inputs from this session.
+     * Returns empty list if fail.
+     */
+    Q_SCRIPTABLE QList<int> copyingSessions();
+
+    /**
+     * Returns a list of ids of sessions which this sessions copies inputs from.
+     */
+    Q_SCRIPTABLE QList<int> feederSessions();
+
+    /**
+     * Convenience method for retrieving all displayed text in a single string.
+     */
+    Q_SCRIPTABLE QString getAllDisplayedText(bool removeTrailingEmptyLines = true);
+
+    /**
+     * DBus slot for retrieving text displayed.
+     *
+     * Returns a QList of sequential QStrings where each QString represents
+     * the text on a single line.
+     */
+    Q_SCRIPTABLE QStringList getAllDisplayedTextList(bool removeTrailingEmptyLines = true);
+
+    /**
+     * Convenience method for retrieving a single string containing displayed
+     * text from specified range.
+     */
+    Q_SCRIPTABLE QString getDisplayedText(int startLineOffset, int endLineOffset);
+
+    /**
+     * DBus slot for retrieving displayed text in a specified range of lines.
+     * startLineOffset represents the line offset (relative to the line at the
+     * top of the screen) of the line to be first retrieved.
+     *
+     * E.g. Retrieving only the line at the top of the screen is done by
+     * getDisplayedTextList(0, 0)
+     */
+    Q_SCRIPTABLE QStringList getDisplayedTextList(int startLineOffset, int endLineOffset);
+
 Q_SIGNALS:
 
     /** Emitted when the terminal process starts. */
@@ -630,7 +731,7 @@ Q_SIGNALS:
     /**
      * Emitted when the terminal process exits.
      */
-    void finished();
+    void finished(Session *session);
 
     /**
      * Emitted when one of certain session attributes has been changed.
@@ -651,7 +752,7 @@ Q_SIGNALS:
     /**
      * Emitted when the session text encoding changes.
      */
-    void sessionCodecChanged(QTextCodec *codec);
+    void sessionCodecChanged(const QByteArray &codec);
 
     /** Emitted when a bell event occurs in the session. */
     void bellRequest(const QString &message);
@@ -715,7 +816,7 @@ Q_SIGNALS:
      * This signal serves as a relayer of Emulation::selectedText(QString),
      * making it usable for higher level component.
      */
-    void selectionChanged(const QString &text);
+    void selectionChanged(const bool selectionChanged);
 
     /**
      * Emitted when foreground request ("\033]10;?\a") terminal code received.
@@ -732,6 +833,12 @@ Q_SIGNALS:
      */
     void getBackgroundColor(uint terminator);
 
+    /**
+     * When a user enters a ssh session that changes where the `hostname` is
+     * this is emitted.
+     */
+    void hostnameChanged(const QString &hostname);
+
 private Q_SLOTS:
     void done(int, QProcess::ExitStatus);
 
@@ -745,7 +852,7 @@ private Q_SLOTS:
 
     void onViewSizeChange(int height, int width);
 
-    //automatically detach views from sessions when view is destroyed
+    // automatically detach views from sessions when view is destroyed
     void viewDestroyed(QObject *view);
 
     void zmodemReadStatus();
@@ -761,20 +868,8 @@ private Q_SLOTS:
 
     void sessionAttributeRequest(int id, uint terminator);
 
-    /**
-     * Requests that the color the text for any tabs associated with
-     * this session should be changed;
-     *
-     * TODO: Document what the parameter does
-     */
-    void changeTabTextColor(int);
-
 private:
     Q_DISABLE_COPY(Session)
-
-    // checks that the binary 'program' is available and can be executed
-    // returns the binary name if available or an empty string otherwise
-    static QString checkProgram(const QString &program);
 
     void updateTerminalSize();
     WId windowId() const;
@@ -783,35 +878,36 @@ private:
     // if the program fails to start, or if the shell exits in
     // an unsuccessful manner
     void terminalWarning(const QString &message);
-    ProcessInfo *getProcessInfo();
     void updateSessionProcessInfo();
     bool updateForegroundProcessInfo();
     void updateWorkingDirectory();
+    SessionController *controller();
 
     QString validDirectory(const QString &dir) const;
 
-    QUuid _uniqueIdentifier;            // SHELL_SESSION_ID
+    QUuid _uniqueIdentifier; // SHELL_SESSION_ID
 
-    Pty *_shellProcess;
-    Emulation *_emulation;
+    Pty *_shellProcess = nullptr;
+    Emulation *_emulation = nullptr;
 
     QList<TerminalDisplay *> _views;
 
     // monitor activity & silence
-    bool _monitorActivity;
-    bool _monitorSilence;
-    bool _notifiedActivity;
-    int _silenceSeconds;
-    QTimer *_silenceTimer;
-    QTimer *_activityTimer;
+    bool _monitorPrompt = false;
+    bool _monitorActivity = false;
+    bool _monitorSilence = false;
+    bool _notifiedActivity = false;
+    int _silenceSeconds = 10;
+    QTimer *_silenceTimer = nullptr;
+    QTimer *_activityTimer = nullptr;
 
     void setPendingNotification(Notification notification, bool enable = true);
     void handleActivity();
 
     Notifications _activeNotifications;
 
-    bool _autoClose;
-    bool _closePerUserRequest;
+    bool _autoClose = true;
+    bool _closePerUserRequest = false;
 
     QString _nameTitle;
     QString _displayTitle;
@@ -821,41 +917,44 @@ private:
     QString _remoteTabTitleFormat;
     QColor _tabColor;
 
-    bool _tabTitleSetByUser;
-    bool _tabColorSetByUser;
+    bool _tabTitleSetByUser = false;
+    bool _tabColorSetByUser = false;
 
     QString _iconName;
-    QString _iconText;        // not actually used
-    bool _addToUtmp;
-    bool _flowControlEnabled;
+    QString _iconText; // not actually used
+    bool _addToUtmp = true;
+    bool _flowControlEnabled = true;
 
     QString _program;
     QStringList _arguments;
 
     QStringList _environment;
-    int _sessionId;
+    int _sessionId = 0;
 
     QString _initialWorkingDir;
     QString _currentWorkingDir;
     QUrl _reportedWorkingUrl;
 
-    ProcessInfo *_sessionProcessInfo;
-    ProcessInfo *_foregroundProcessInfo;
-    int _foregroundPid;
+    ProcessInfo *_sessionProcessInfo = nullptr;
+    ProcessInfo *_foregroundProcessInfo = nullptr;
+    int _foregroundPid = 0;
 
     // ZModem
-    bool _zmodemBusy;
-    KProcess *_zmodemProc;
-    ZModemDialog *_zmodemProgress;
+    bool _zmodemBusy = false;
+    KProcess *_zmodemProc = nullptr;
+    ZModemDialog *_zmodemProgress = nullptr;
 
-    bool _hasDarkBackground;
+    bool _hasDarkBackground = false;
 
     QSize _preferredSize;
 
-    bool _readOnly;
-    static int lastSessionId;
+    bool _readOnly = false;
 
-    bool _isPrimaryScreen;
+    bool _isPrimaryScreen = true;
+
+    QString _currentHostName;
+
+    bool _selectMode = false;
 };
 
 }

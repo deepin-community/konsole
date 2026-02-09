@@ -10,19 +10,21 @@
 
 // Qt
 #include <QSize>
-#include <QTextCodec>
+#include <QStringDecoder>
+#include <QStringEncoder>
 #include <QTimer>
 
 // Konsole
 #include "Enumeration.h"
-#include "terminalDisplay/TerminalDisplay.h"
 #include "konsoleprivate_export.h"
+#include "terminalDisplay/TerminalDisplay.h"
 
 #include <memory>
 
 class QKeyEvent;
 
-namespace Konsole {
+namespace Konsole
+{
 class KeyboardTranslator;
 class HistoryType;
 class Screen;
@@ -119,7 +121,7 @@ public:
     /** Returns the history store used by this emulation.  See setHistory() */
     const HistoryType &history() const;
     /** Clears the history scroll. */
-    void clearHistory();
+    virtual void clearHistory();
 
     /**
      * Copies the output history from @p startLine to @p endLine
@@ -134,14 +136,20 @@ public:
      */
     virtual void writeToStream(TerminalCharacterDecoder *decoder, int startLine, int endLine);
 
-    /** Returns the codec used to decode incoming characters.  See setCodec() */
-    const QTextCodec *codec() const
+    /** Returns the decoder used to decode incoming characters.  See setCodec() */
+    const QStringDecoder &decoder() const
     {
-        return _codec;
+        return _decoder;
+    }
+
+    /** Returns the encoder used to encode characters send to the terminal.  See setCodec() */
+    const QStringEncoder &encoder() const
+    {
+        return _encoder;
     }
 
     /** Sets the codec used to decode incoming characters.  */
-    void setCodec(const QTextCodec *);
+    bool setCodec(const QByteArray &name);
 
     /**
      * Convenience method.
@@ -150,8 +158,8 @@ public:
      */
     bool utf8() const
     {
-        Q_ASSERT(_codec);
-        return _codec->mibEnum() == 106;
+        Q_ASSERT(_decoder.isValid());
+        return QStringConverter::encodingForName(_decoder.name()) == QStringConverter::Utf8;
     }
 
     /** Returns the special character used for erasing character. */
@@ -174,8 +182,11 @@ public:
      */
     virtual void clearEntireScreen() = 0;
 
-    /** Resets the state of the terminal. */
-    virtual void reset() = 0;
+    /** Resets the state of the terminal.
+     *
+     * @param softReset The reset was initiated by DECSTR
+     * @param preservePrompt Try to preserve the command prompt */
+    virtual void reset(bool softReset = false, bool preservePrompt = false) = 0;
 
     /**
      * Returns true if the active terminal program is interested in Mouse
@@ -189,6 +200,8 @@ public:
     bool programUsesMouseTracking() const;
 
     bool programBracketedPasteMode() const;
+
+    QList<int> getCurrentScreenCharacterCounts() const;
 
 public Q_SLOTS:
 
@@ -270,16 +283,6 @@ Q_SIGNALS:
      */
     void zmodemDownloadDetected();
     void zmodemUploadDetected();
-
-    /**
-     * Requests that the color of the text used
-     * to represent the tabs associated with this
-     * emulation be changed.  This is a Konsole-specific
-     * extension from pre-KDE 4 times.
-     *
-     * TODO: Document how the parameter works.
-     */
-    void changeTabTextColorRequest(int color);
 
     /**
      * This is emitted when the program (typically editors and other full-screen
@@ -389,7 +392,7 @@ Q_SIGNALS:
     /**
      * Emitted when the text selection is changed
      */
-    void selectionChanged(const QString &text);
+    void selectionChanged(const bool selectionEmpty);
 
     /**
      * Emitted when terminal code requiring terminal's response received.
@@ -401,13 +404,24 @@ Q_SIGNALS:
      * to the terminal.
      * @p shape cursor shape
      * @p isBlinking if true, the cursor will be set to blink
-    */
-    void setCursorStyleRequest(Enum::CursorShapeEnum shape = Enum::BlockCursor, bool isBlinking = false);
+     * @p customColor custom cursor color
+     */
+    void setCursorStyleRequest(Enum::CursorShapeEnum shape = Enum::BlockCursor, bool isBlinking = false, const QColor &customColor = {});
+
     /**
      * Emitted when reset() is called to reset the cursor style to the
      * current profile cursor shape and blinking settings.
-    */
+     */
     void resetCursorStyleRequest();
+
+    void toggleUrlExtractionRequest();
+
+    /**
+     * Mainly used to communicate dropped lines to active autosave tasks.
+     * Takes into account lines dropped by Screen::addHistLine and Screen::fastAddHistLine.
+     * Also includes lines dropped by clearing scrollback and resetting the screen.
+     */
+    void updateDroppedLines(int droppedLines);
 
 protected:
     virtual void setMode(int mode) = 0;
@@ -417,7 +431,7 @@ protected:
      * Processes an incoming character.  See receiveData()
      * @p c A unicode character code.
      */
-    virtual void receiveChar(uint c);
+    virtual void receiveChars(const QVector<uint> &c);
 
     /**
      * Sets the active screen.  The terminal has two screens, primary and alternate.
@@ -430,26 +444,29 @@ protected:
 
     enum EmulationCodec {
         LocaleCodec = 0,
-        Utf8Codec = 1
+        Utf8Codec = 1,
     };
 
     void setCodec(EmulationCodec codec);
 
     QList<ScreenWindow *> _windows;
 
-    Screen *_currentScreen;  // pointer to the screen which is currently active,
+    Screen *_currentScreen = nullptr; // pointer to the screen which is currently active,
     // this is one of the elements in the screen[] array
 
-    Screen *_screen[2];      // 0 = primary screen ( used by most programs, including the shell
+    Screen *_screen[2]; // 0 = primary screen ( used by most programs, including the shell
     //                      scrollbars are enabled in this mode )
     // 1 = alternate      ( used by vi , emacs etc.
     //                      scrollbars are not enabled in this mode )
 
-    //decodes an incoming C-style character stream into a unicode QString using
-    //the current text codec.  (this allows for rendering of non-ASCII characters in text files etc.)
-    const QTextCodec *_codec;
-    std::unique_ptr<QTextDecoder> _decoder;
-    const KeyboardTranslator *_keyTranslator; // the keyboard layout
+    // decodes an incoming C-style character stream into a unicode QString using
+    QStringDecoder _decoder;
+
+    // the current text encoder to send unicode to the terminal
+    // (this allows for rendering of non-ASCII characters in text files etc.)
+    QStringEncoder _encoder;
+
+    const KeyboardTranslator *_keyTranslator = nullptr; // the keyboard layout
 
 protected Q_SLOTS:
     /**
@@ -478,13 +495,13 @@ private:
     void setScreenInternal(int index);
     Q_DISABLE_COPY(Emulation)
 
-    bool _usesMouseTracking;
-    bool _bracketedPasteMode;
-    QTimer _bulkTimer1;
-    QTimer _bulkTimer2;
-    bool _imageSizeInitialized;
-    bool _peekingPrimary;
-    int _activeScreenIndex;
+    bool _usesMouseTracking = false;
+    bool _bracketedPasteMode = false;
+    QTimer _bulkTimer1{this};
+    QTimer _bulkTimer2{this};
+    bool _imageSizeInitialized = false;
+    bool _peekingPrimary = false;
+    int _activeScreenIndex = 0;
 };
 }
 

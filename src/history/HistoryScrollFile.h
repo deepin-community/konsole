@@ -15,7 +15,6 @@
 
 namespace Konsole
 {
-
 //////////////////////////////////////////////////////////////////////
 // File-based history (e.g. file log, no limitation in length)
 //////////////////////////////////////////////////////////////////////
@@ -26,19 +25,24 @@ public:
     explicit HistoryScrollFile();
     ~HistoryScrollFile() override;
 
-    int  getLines() const override;
-    int  getMaxLines() const override;
-    int  getLineLen(const int lineno) const override;
+    int getLines() const override;
+    int getMaxLines() const override;
+    int getLineLen(const int lineno) const override;
     void getCells(const int lineno, const int colno, const int count, Character res[]) const override;
     bool isWrappedLine(const int lineno) const override;
     LineProperty getLineProperty(const int lineno) const override;
+    void setLineProperty(const int lineno, LineProperty prop) override;
 
     void addCells(const Character text[], const int count) override;
-    void addLine(LineProperty lineProperty = 0) override;
+    void addCellsMove(Character text[], const int count) override
+    {
+        addCells(text, count);
+    } // TODO: optimize, if there's any point
+    void addLine(LineProperty lineProperty = LineProperty()) override;
 
     // Modify history
     void removeCells() override;
-    int reflowLines(const int columns) override;
+    int reflowLines(const int columns, std::map<int, int> * = nullptr) override;
 
 private:
     qint64 startOfLine(const int lineno) const;

@@ -8,35 +8,40 @@
 #include "config-konsole.h"
 
 // Own
-#include "ProcessInfo.h"
 #include "NullProcessInfo.h"
-#if !defined(Q_OS_WIN)
-    #include "UnixProcessInfo.h"
-#endif
-#include "SSHProcessInfo.h"
+#include "ProcessInfo.h"
+#include "UnixProcessInfo.h"
 
 // Unix
-#include <sys/socket.h>
-#include <netinet/in.h>
+#ifndef Q_OS_WIN
 #include <arpa/inet.h>
-#include <unistd.h>
+#include <cerrno>
+#include <netinet/in.h>
 #include <pwd.h>
 #include <sys/param.h>
-#include <cerrno>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 
 // Qt
 #include <QDir>
 #include <QFileInfo>
-#include <QTextStream>
-#include <QStringList>
 #include <QHostInfo>
+#include <QStringList>
+#include <QTextStream>
+#include <QtGlobal>
 
 // KDE
 #include <KConfigGroup>
 #include <KSharedConfig>
 #include <KUser>
 
+#if defined(Q_OS_LINUX) || defined(Q_OS_SOLARIS)
+#include <memory>
+#endif
+
 #if defined(Q_OS_FREEBSD) || defined(Q_OS_OPENBSD) || defined(Q_OS_MACOS)
+#include <QSharedPointer>
 #include <sys/sysctl.h>
 #endif
 
@@ -47,36 +52,36 @@
 
 #if defined(Q_OS_FREEBSD) || defined(Q_OS_OPENBSD)
 #include <sys/types.h>
-#include <sys/user.h>
+
 #include <sys/syslimits.h>
-#   if defined(Q_OS_FREEBSD)
-#   include <libutil.h>
-#   include <sys/param.h>
-#   include <sys/queue.h>
-#   endif
+#include <sys/user.h>
+#if defined(Q_OS_FREEBSD)
+#include <libutil.h>
+#include <sys/param.h>
+#include <sys/queue.h>
+#endif
 #endif
 
 using namespace Konsole;
 
-ProcessInfo::ProcessInfo(int pid) :
-    _fields(ARGUMENTS)     // arguments
+ProcessInfo::ProcessInfo(int pid)
+    : _fields(ARGUMENTS) // arguments
     // are currently always valid,
     // they just return an empty
     // vector / map respectively
     // if no arguments
     // have been explicitly set
-    ,
-    _pid(pid),
-    _parentPid(0),
-    _foregroundPid(0),
-    _userId(0),
-    _lastError(NoError),
-    _name(QString()),
-    _userName(QString()),
-    _userHomeDir(QString()),
-    _currentDir(QString()),
-    _userNameRequired(true),
-    _arguments(QVector<QString>())
+    , _pid(pid)
+    , _parentPid(0)
+    , _foregroundPid(0)
+    , _userId(0)
+    , _lastError(NoError)
+    , _name(QString())
+    , _userName(QString())
+    , _userHomeDir(QString())
+    , _currentDir(QString())
+    , _userNameRequired(true)
+    , _arguments(QVector<QString>())
 {
 }
 
@@ -93,6 +98,13 @@ void ProcessInfo::setError(Error error)
 void ProcessInfo::update()
 {
     readCurrentDir(_pid);
+    readProcessName(_pid);
+}
+
+void ProcessInfo::refreshArguments()
+{
+    clearArguments();
+    readArguments(_pid);
 }
 
 QString ProcessInfo::validCurrentDir() const
@@ -114,18 +126,18 @@ QString ProcessInfo::validCurrentDir() const
     return dir;
 }
 
-QSet<QString> ProcessInfo::_commonDirNames;
+QStringList ProcessInfo::_commonDirNames;
 
-QSet<QString> ProcessInfo::commonDirNames()
+QStringList ProcessInfo::commonDirNames()
 {
     static bool forTheFirstTime = true;
 
     if (forTheFirstTime) {
         const KSharedConfigPtr &config = KSharedConfig::openConfig();
-        const KConfigGroup &configGroup = config->group("ProcessInfo");
+        const KConfigGroup &configGroup = config->group(QStringLiteral("ProcessInfo"));
         // Need to make a local copy so the begin() and end() point to the same QList
-        const QStringList commonDirsList = configGroup.readEntry("CommonDirNames", QStringList());
-        _commonDirNames = QSet<QString>(commonDirsList.begin(), commonDirsList.end());
+        _commonDirNames = configGroup.readEntry("CommonDirNames", QStringList());
+        _commonDirNames.removeDuplicates();
 
         forTheFirstTime = false;
     }
@@ -135,28 +147,24 @@ QSet<QString> ProcessInfo::commonDirNames()
 
 QString ProcessInfo::formatShortDir(const QString &input) const
 {
-    if(input == QStringLiteral("/")) {
+    if (input == QLatin1Char('/')) {
         return QStringLiteral("/");
     }
 
     QString result;
 
-    const QStringList &parts = input.split(QDir::separator());
+    const QStringList parts = input.split(QDir::separator());
 
-    QSet<QString> dirNamesToShorten = commonDirNames();
-
-    QListIterator<QString> iter(parts);
-    iter.toBack();
+    QStringList dirNamesToShorten = commonDirNames();
 
     // go backwards through the list of the path's parts
     // adding abbreviations of common directory names
     // and stopping when we reach a dir name which is not
     // in the commonDirNames set
-    while (iter.hasPrevious()) {
-        const QString &part = iter.previous();
-
+    for (auto it = parts.crbegin(), endIt = parts.crend(); it != endIt; ++it) {
+        const QString &part = *it;
         if (dirNamesToShorten.contains(part)) {
-            result.prepend(QDir::separator() + part[0]);
+            result.prepend(QDir::separator() + static_cast<QString>(part[0]));
         } else {
             result.prepend(part);
             break;
@@ -324,12 +332,112 @@ void ProcessInfo::setFileError(QFile::FileError error)
 }
 
 #if defined(Q_OS_LINUX)
+#include <QByteArray>
+#include <QDBusArgument>
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusMessage>
+#include <QDBusMetaType>
+#include <QFile>
+#include <QMap>
+#include <QString>
+#include <QThread>
+#include <QVariant>
+
+#include "KonsoleSettings.h"
+
+typedef QPair<QString, QDBusVariant> VariantPair;
+typedef QList<VariantPair> VariantList;
+typedef QList<QPair<QString, VariantList>> EmptyArray;
+
+Q_DECLARE_METATYPE(VariantPair);
+Q_DECLARE_METATYPE(VariantList);
+Q_DECLARE_METATYPE(EmptyArray);
+
+// EmptyArray is a custom type used for the last argument of org.freedesktop.systemd1.Manager.StartTransientUnit
+
+QDBusArgument &operator<<(QDBusArgument &argument, const VariantPair pair)
+{
+    argument.beginStructure();
+    argument << pair.first;
+    argument << pair.second;
+    argument.endStructure();
+
+    return argument;
+}
+
+const QDBusArgument &operator>>(const QDBusArgument &argument, VariantPair &pair)
+{
+    argument.beginStructure();
+    argument >> pair.first;
+    QVariant value;
+    argument >> value;
+    pair.second = qvariant_cast<QDBusVariant>(value);
+    argument.endStructure();
+
+    return argument;
+}
+
+QDBusArgument &operator<<(QDBusArgument &argument, const QPair<QString, VariantList> pair)
+{
+    argument.beginStructure();
+    argument << pair.first;
+    argument << pair.second;
+    argument.endStructure();
+
+    return argument;
+}
+
+const QDBusArgument &operator>>(const QDBusArgument &argument, QPair<QString, VariantList> &pair)
+{
+    argument.beginStructure();
+    argument >> pair.first;
+    VariantList variantList;
+    argument >> variantList;
+    pair.second = variantList;
+    argument.endStructure();
+
+    return argument;
+}
+
 class LinuxProcessInfo : public UnixProcessInfo
 {
 public:
-    explicit LinuxProcessInfo(int pid) :
-        UnixProcessInfo(pid)
+    explicit LinuxProcessInfo(int pid, int sessionPid)
+        : UnixProcessInfo(pid)
     {
+        if (pid == 0 || _cGroupCreationFailed) {
+            return;
+        }
+
+        if (_createdAppCGroupPath.isEmpty() && !_cGroupCreationFailed) {
+            _cGroupCreationFailed = !initCGroupHierachy(pid);
+            if (KonsoleSettings::enableMemoryMonitoring() && !_cGroupCreationFailed) {
+                setUnitMemLimit(KonsoleSettings::memoryLimitValue());
+            }
+            return;
+        }
+
+        const bool isForegroundProcess = sessionPid != -1;
+
+        if (!isForegroundProcess) {
+            _cGroupCreationFailed = !createCGroup(QStringLiteral("tab(%1).scope").arg(pid), pid);
+        } else {
+            _cGroupCreationFailed = !moveToCGroup(getProcCGroup(sessionPid), pid);
+        }
+    }
+
+    static bool setUnitMemLimit(const int newMemHigh)
+    {
+        QFile memHighFile(_createdAppCGroupPath + QDir::separator() + QStringLiteral("memory.high"));
+
+        if (_cGroupCreationFailed || !memHighFile.open(QIODevice::WriteOnly)) {
+            return false;
+        }
+
+        memHighFile.write(QStringLiteral("%1M").arg(newMemHigh).toLocal8Bit());
+
+        return true;
     }
 
 protected:
@@ -348,6 +456,28 @@ protected:
         QString path = QFile::decodeName(path_buffer);
 
         setCurrentDir(path);
+        return true;
+    }
+
+    bool readProcessName(int pid) override
+    {
+        Q_UNUSED(pid);
+
+        if (!_infoFile || _infoFile->error() != 0 || !_infoFile->reset()) {
+            return false;
+        }
+
+        const QString data = QString::fromUtf8(_infoFile->readLine());
+
+        if (data.isEmpty()) {
+            setName(data);
+            return false;
+        }
+
+        const int nameStartIdx = data.indexOf(QLatin1Char('(')) + 1;
+        const int nameLength = data.lastIndexOf(QLatin1Char(')')) - nameStartIdx;
+
+        setName(data.mid(nameStartIdx, nameLength));
         return true;
     }
 
@@ -413,32 +543,33 @@ private:
         //
         // FIELD FIELD (FIELD WITH SPACES) FIELD FIELD
         //
-        QFile processInfo(QStringLiteral("/proc/%1/stat").arg(pid));
-        if (processInfo.open(QIODevice::ReadOnly)) {
-            QTextStream stream(&processInfo);
+        _infoFile = std::make_unique<QFile>(new QFile());
+        _infoFile->setFileName(QStringLiteral("/proc/%1/stat").arg(pid));
+        if (_infoFile->open(QIODevice::ReadOnly)) {
+            QTextStream stream(_infoFile.get());
             const QString &data = stream.readAll();
 
-            int stack = 0;
             int field = 0;
             int pos = 0;
 
-            while (pos < data.count()) {
+            while (pos < data.length()) {
                 QChar c = data[pos];
 
-                if (c == QLatin1Char('(')) {
-                    stack++;
-                } else if (c == QLatin1Char(')')) {
-                    stack--;
-                } else if (stack == 0 && c == QLatin1Char(' ')) {
+                if (c == QLatin1Char(' ')) {
                     field++;
                 } else {
                     switch (field) {
                     case PARENT_PID_FIELD:
                         parentPidString.append(c);
                         break;
-                    case PROCESS_NAME_FIELD:
-                        processNameString.append(c);
+                    case PROCESS_NAME_FIELD: {
+                        pos++;
+                        const int NAME_MAX_LEN = 16;
+                        const int nameEndIdx = data.lastIndexOf(QStringLiteral(")"), pos + NAME_MAX_LEN);
+                        processNameString = data.mid(pos, nameEndIdx - pos);
+                        pos = nameEndIdx;
                         break;
+                    }
                     case GROUP_PROCESS_FIELD:
                         foregroundPidString.append(c);
                         break;
@@ -448,7 +579,7 @@ private:
                 pos++;
             }
         } else {
-            setFileError(processInfo.error());
+            setFileError(_infoFile->error());
             return false;
         }
 
@@ -474,47 +605,164 @@ private:
         return ok;
     }
 
-    bool readArguments(int pid) override
+    QDBusMessage callSmdDBus(const QString &objectPath, const QString &interfaceName, const QString &methodName, const QList<QVariant> &args)
     {
-        // read command-line arguments file found at /proc/<pid>/cmdline
-        // the expected format is a list of strings delimited by null characters,
-        // and ending in a double null character pair.
+        const QString service(QStringLiteral("org.freedesktop.systemd1"));
+        const QString interface(service + QLatin1Char('.') + interfaceName);
+        auto methodCall = QDBusMessage::createMethodCall(service, objectPath, interface, methodName);
+        methodCall.setArguments(args);
 
-        QFile argumentsFile(QStringLiteral("/proc/%1/cmdline").arg(pid));
-        if (argumentsFile.open(QIODevice::ReadOnly)) {
-            QTextStream stream(&argumentsFile);
-            const QString &data = stream.readAll();
+        return QDBusConnection::sessionBus().call(methodCall);
+    }
 
-            const QStringList &argList = data.split(QLatin1Char('\0'));
+    bool initCGroupHierachy(int pid)
+    {
+        qDBusRegisterMetaType<VariantPair>();
+        qDBusRegisterMetaType<VariantList>();
+        qDBusRegisterMetaType<QPair<QString, VariantList>>();
+        qDBusRegisterMetaType<EmptyArray>();
+        const pid_t selfPid = getpid();
 
-            for (const QString &entry : argList) {
-                if (!entry.isEmpty()) {
-                    addArgument(entry);
-                }
-            }
-        } else {
-            setFileError(argumentsFile.error());
+        const QString managerObjPath(QStringLiteral("/org/freedesktop/systemd1"));
+        const QString appUnitName(QStringLiteral("app-org.kde.konsole-%1.scope").arg(selfPid));
+
+        // check if systemd dbus services exist
+        if (!QDBusConnection::sessionBus().interface()->isServiceRegistered(QStringLiteral("org.freedesktop.systemd1"))) {
+            return false;
         }
+
+        // get current application cgroup path
+        const QString oldAppCGroupPath(getProcCGroup(selfPid));
+
+        // create application unit
+        VariantList properties;
+        const QList<uint> mainPid({static_cast<quint32>(selfPid)});
+
+        properties.append(VariantPair({QStringLiteral("Delegate"), QDBusVariant(QVariant::fromValue(true))}));
+        properties.append(VariantPair({QStringLiteral("ManagedOOMMemoryPressure"), QDBusVariant(QVariant::fromValue(QStringLiteral("kill")))}));
+        properties.append(VariantPair({QStringLiteral("PIDs"), QDBusVariant(QVariant::fromValue(mainPid))}));
+
+        if (!createSystemdUnit(appUnitName, properties)) {
+            return false;
+        }
+
+        // get created app cgroup path
+        QString newAppCGroupPath = getProcCGroup(selfPid);
+        if (newAppCGroupPath == oldAppCGroupPath) {
+            // FIXME, find a better way to do this
+            QThread::msleep(5); // wait for new unit to be created.
+            newAppCGroupPath = getProcCGroup(selfPid);
+
+            if (newAppCGroupPath == oldAppCGroupPath) {
+                return false;
+            }
+        }
+
+        _createdAppCGroupPath = newAppCGroupPath;
+
+        // create sub cgroups
+        if (!createCGroup(QStringLiteral("main.scope"), selfPid) || !createCGroup(QStringLiteral("tab(%1).scope").arg(pid), pid)) {
+            return false;
+        }
+
+        // enable all controllers
+        QFile appCGroupContsFile(_createdAppCGroupPath + QStringLiteral("/cgroup.controllers"));
+        QFile appCGroupSTContsFile(_createdAppCGroupPath + QStringLiteral("/cgroup.subtree_control"));
+
+        if (!appCGroupContsFile.open(QIODevice::ReadOnly) || !appCGroupSTContsFile.open(QIODevice::WriteOnly)) {
+            setFileError(static_cast<QFile::FileError>(appCGroupContsFile.error() | appCGroupSTContsFile.error()));
+            return false;
+        }
+
+        const QStringList conts(QString::fromUtf8(appCGroupContsFile.readAll()).split(QLatin1Char(' ')));
+        QString contsToEnable;
+
+        for (auto cont : conts) {
+            contsToEnable += QLatin1Char('+') + cont.simplified();
+            if (!conts.endsWith(cont)) {
+                contsToEnable += QLatin1Char(' ');
+            }
+        }
+
+        appCGroupSTContsFile.write(contsToEnable.toLocal8Bit());
 
         return true;
     }
+
+    QString getProcCGroup(const int pid)
+    {
+        const QString cGroupFilePath(QStringLiteral("/proc/%1/cgroup").arg(pid));
+        QFile cGroupFile(cGroupFilePath);
+
+        if (!cGroupFile.open(QIODevice::ReadOnly)) {
+            setFileError(cGroupFile.error());
+            return QString();
+        }
+
+        const QString data = QString::fromUtf8(cGroupFile.readAll());
+        const qsizetype lastColonPos = data.lastIndexOf(QLatin1Char(':'));
+        if (lastColonPos < 0) {
+            return QString();
+        }
+
+        QStringView cGroupPath(QStringView(data).mid(lastColonPos + 1).trimmed());
+        return QString(QStringLiteral("/sys/fs/cgroup") + cGroupPath);
+    }
+
+    bool createSystemdUnit(const QString &name, const VariantList &propList)
+    {
+        const QList<QVariant> args({name, QStringLiteral("fail"), QVariant::fromValue(propList), QVariant::fromValue(EmptyArray())});
+
+        return callSmdDBus(QStringLiteral("/org/freedesktop/systemd1"), QStringLiteral("Manager"), QStringLiteral("StartTransientUnit"), args).type()
+            != QDBusMessage::ErrorMessage;
+    }
+
+    bool createCGroup(const QString &name, int initialPid)
+    {
+        const QString newCGroupPath(_createdAppCGroupPath + QLatin1Char('/') + name);
+
+        QDir::root().mkpath(newCGroupPath);
+
+        return moveToCGroup(newCGroupPath, initialPid);
+    }
+
+    bool moveToCGroup(const QString &cGroupPath, int pid)
+    {
+        QFile cGroupProcs(cGroupPath + QStringLiteral("/cgroup.procs"));
+
+        if (!cGroupProcs.open(QIODevice::WriteOnly)) {
+            setFileError(cGroupProcs.error());
+            return false;
+        }
+
+        cGroupProcs.write(QStringLiteral("%1").arg(pid).toLocal8Bit());
+
+        return true;
+    }
+
+    static QString _createdAppCGroupPath;
+    static bool _cGroupCreationFailed;
+    std::unique_ptr<QFile> _infoFile;
 };
+
+QString LinuxProcessInfo::_createdAppCGroupPath = QString();
+bool LinuxProcessInfo::_cGroupCreationFailed = false;
 
 #elif defined(Q_OS_FREEBSD)
 class FreeBSDProcessInfo : public UnixProcessInfo
 {
 public:
-    explicit FreeBSDProcessInfo(int pid) :
-        UnixProcessInfo(pid)
+    explicit FreeBSDProcessInfo(int pid)
+        : UnixProcessInfo(pid)
     {
     }
 
 protected:
     bool readCurrentDir(int pid) override
     {
-#if defined(HAVE_OS_DRAGONFLYBSD)
-        char buf[PATH_MAX];
+#if HAVE_OS_DRAGONFLYBSD
         int managementInfoBase[4];
+        char buf[PATH_MAX];
         size_t len;
 
         managementInfoBase[0] = CTL_KERN;
@@ -554,30 +802,47 @@ protected:
 #endif
     }
 
-private:
-    bool readProcInfo(int pid) override
+    bool readProcessName(int pid) override
     {
         int managementInfoBase[4];
-        size_t mibLength;
-        struct kinfo_proc *kInfoProc;
 
         managementInfoBase[0] = CTL_KERN;
         managementInfoBase[1] = KERN_PROC;
         managementInfoBase[2] = KERN_PROC_PID;
         managementInfoBase[3] = pid;
 
-        if (sysctl(managementInfoBase, 4, NULL, &mibLength, NULL, 0) == -1) {
+        auto kInfoProc = getProcInfoStruct(managementInfoBase, 4);
+
+        if (kInfoProc == nullptr) {
             return false;
         }
 
-        kInfoProc = new struct kinfo_proc [mibLength];
+#if HAVE_OS_DRAGONFLYBSD
+        setName(QString::fromUtf8(kInfoProc->kp_comm));
+#else
+        setName(QString::fromUtf8(kInfoProc->ki_comm));
+#endif
 
-        if (sysctl(managementInfoBase, 4, kInfoProc, &mibLength, NULL, 0) == -1) {
-            delete [] kInfoProc;
+        return true;
+    }
+
+private:
+    bool readProcInfo(int pid) override
+    {
+        int managementInfoBase[4];
+
+        managementInfoBase[0] = CTL_KERN;
+        managementInfoBase[1] = KERN_PROC;
+        managementInfoBase[2] = KERN_PROC_PID;
+        managementInfoBase[3] = pid;
+
+        auto kInfoProc = getProcInfoStruct(managementInfoBase, 4);
+
+        if (kInfoProc == nullptr) {
             return false;
         }
 
-#if defined(HAVE_OS_DRAGONFLYBSD)
+#if HAVE_OS_DRAGONFLYBSD
         setName(QString::fromUtf8(kInfoProc->kp_comm));
         setPid(kInfoProc->kp_pid);
         setParentPid(kInfoProc->kp_ppid);
@@ -593,14 +858,13 @@ private:
 
         readUserName();
 
-        delete [] kInfoProc;
         return true;
     }
 
     bool readArguments(int pid) override
     {
-        char args[ARG_MAX];
         int managementInfoBase[4];
+        char args[ARG_MAX];
         size_t len;
 
         managementInfoBase[0] = CTL_KERN;
@@ -629,8 +893,8 @@ private:
 class OpenBSDProcessInfo : public UnixProcessInfo
 {
 public:
-    explicit OpenBSDProcessInfo(int pid) :
-        UnixProcessInfo(pid)
+    explicit OpenBSDProcessInfo(int pid)
+        : UnixProcessInfo(pid)
     {
     }
 
@@ -655,12 +919,9 @@ protected:
         return true;
     }
 
-private:
-    bool readProcInfo(int pid) override
+    bool readProcessName(int pid) override
     {
         int managementInfoBase[6];
-        size_t mibLength;
-        struct kinfo_proc *kInfoProc;
 
         managementInfoBase[0] = CTL_KERN;
         managementInfoBase[1] = KERN_PROC;
@@ -669,16 +930,32 @@ private:
         managementInfoBase[4] = sizeof(struct kinfo_proc);
         managementInfoBase[5] = 1;
 
-        if (::sysctl(managementInfoBase, 6, NULL, &mibLength, NULL, 0) == -1) {
-            qWarning() << "first sysctl() call failed with code" << errno;
+        auto kInfoProc = getProcInfoStruct(managementInfoBase, 6);
+
+        if (kInfoProc == nullptr) {
             return false;
         }
 
-        kInfoProc = (struct kinfo_proc *)malloc(mibLength);
+        setName(QString::fromUtf8(kInfoProc->p_comm));
 
-        if (::sysctl(managementInfoBase, 6, kInfoProc, &mibLength, NULL, 0) == -1) {
-            qWarning() << "second sysctl() call failed with code" << errno;
-            free(kInfoProc);
+        return true;
+    }
+
+private:
+    bool readProcInfo(int pid) override
+    {
+        int managementInfoBase[6];
+
+        managementInfoBase[0] = CTL_KERN;
+        managementInfoBase[1] = KERN_PROC;
+        managementInfoBase[2] = KERN_PROC_PID;
+        managementInfoBase[3] = pid;
+        managementInfoBase[4] = sizeof(struct kinfo_proc);
+        managementInfoBase[5] = 1;
+
+        auto kInfoProc = getProcInfoStruct(managementInfoBase, 6);
+
+        if (kInfoProc == nullptr) {
             return false;
         }
 
@@ -689,7 +966,6 @@ private:
         setUserId(kInfoProc->p_uid);
         setUserName(QString::fromUtf8(kInfoProc->p_login));
 
-        free(kInfoProc);
         return true;
     }
 
@@ -747,8 +1023,8 @@ private:
 class MacProcessInfo : public UnixProcessInfo
 {
 public:
-    explicit MacProcessInfo(int pid) :
-        UnixProcessInfo(pid)
+    explicit MacProcessInfo(int pid)
+        : UnixProcessInfo(pid)
     {
     }
 
@@ -764,76 +1040,152 @@ protected:
         return false;
     }
 
-private:
-    bool readProcInfo(int pid) override
+    bool readProcessName(int pid) override
     {
         int managementInfoBase[4];
-        size_t mibLength;
-        struct kinfo_proc *kInfoProc;
-        QT_STATBUF statInfo;
 
-        // Find the tty device of 'pid' (Example: /dev/ttys001)
         managementInfoBase[0] = CTL_KERN;
         managementInfoBase[1] = KERN_PROC;
         managementInfoBase[2] = KERN_PROC_PID;
         managementInfoBase[3] = pid;
 
-        if (sysctl(managementInfoBase, 4, nullptr, &mibLength, nullptr, 0) == -1) {
-            return false;
-        } else {
-            kInfoProc = new struct kinfo_proc [mibLength];
-            if (sysctl(managementInfoBase, 4, kInfoProc, &mibLength, nullptr, 0) == -1) {
-                delete [] kInfoProc;
-                return false;
-            } else {
-                const QString deviceNumber = QString::fromUtf8(devname(((&kInfoProc->kp_eproc)->e_tdev), S_IFCHR));
-                const QString fullDeviceName = QStringLiteral("/dev/")
-                                               + deviceNumber.rightJustified(3, QLatin1Char('0'));
+        auto kInfoProc = getProcInfoStruct(managementInfoBase, 4);
 
-                setParentPid(kInfoProc->kp_eproc.e_ppid);
-                setForegroundPid(kInfoProc->kp_eproc.e_pgid);
-
-                delete [] kInfoProc;
-
-                const QByteArray deviceName = fullDeviceName.toLatin1();
-                const char *ttyName = deviceName.data();
-
-                if (QT_STAT(ttyName, &statInfo) != 0) {
-                    return false;
-                }
-
-                // Find all processes attached to ttyName
-                managementInfoBase[0] = CTL_KERN;
-                managementInfoBase[1] = KERN_PROC;
-                managementInfoBase[2] = KERN_PROC_TTY;
-                managementInfoBase[3] = statInfo.st_rdev;
-
-                mibLength = 0;
-                if (sysctl(managementInfoBase, sizeof(managementInfoBase) / sizeof(int), nullptr,
-                           &mibLength, nullptr, 0) == -1) {
-                    return false;
-                }
-
-                kInfoProc = new struct kinfo_proc [mibLength];
-                if (sysctl(managementInfoBase, sizeof(managementInfoBase) / sizeof(int), kInfoProc,
-                           &mibLength, nullptr, 0) == -1) {
-                    return false;
-                }
-
-                // The foreground program is the first one
-                setName(QString::fromUtf8(kInfoProc->kp_proc.p_comm));
-
-                delete [] kInfoProc;
-            }
-            setPid(pid);
+        if (kInfoProc != nullptr) {
+            setName(QString::fromUtf8(kInfoProc->kp_proc.p_comm));
+            return true;
         }
+
+        return false;
+    }
+
+private:
+    bool readProcInfo(int pid) override
+    {
+        QT_STATBUF statInfo;
+        int managementInfoBase[4];
+
+        managementInfoBase[0] = CTL_KERN;
+        managementInfoBase[1] = KERN_PROC;
+        managementInfoBase[2] = KERN_PROC_PID;
+        managementInfoBase[3] = pid;
+
+        // Find the tty device of 'pid' (Example: /dev/ttys001)
+        auto kInfoProc = getProcInfoStruct(managementInfoBase, 4);
+
+        if (kInfoProc == nullptr) {
+            return false;
+        }
+
+        const QString deviceNumber = QString::fromUtf8(devname(((&kInfoProc->kp_eproc)->e_tdev), S_IFCHR));
+        const QString fullDeviceName = QStringLiteral("/dev/") + deviceNumber.rightJustified(3, QLatin1Char('0'));
+
+        setParentPid(kInfoProc->kp_eproc.e_ppid);
+        setForegroundPid(kInfoProc->kp_eproc.e_pgid);
+
+        const QByteArray deviceName = fullDeviceName.toLatin1();
+        const char *ttyName = deviceName.data();
+
+        if (QT_STAT(ttyName, &statInfo) != 0) {
+            return false;
+        }
+
+        managementInfoBase[2] = KERN_PROC_TTY;
+        managementInfoBase[3] = statInfo.st_rdev;
+
+        // Find all processes attached to ttyName
+        kInfoProc = getProcInfoStruct(managementInfoBase, 4);
+
+        if (kInfoProc == nullptr) {
+            return false;
+        }
+
+        // The foreground program is the first one
+        setName(QString::fromUtf8(kInfoProc->kp_proc.p_comm));
+
+        setPid(pid);
+
+        // Get user id - this will allow using username
+        struct proc_bsdshortinfo bsdinfo;
+        int ret;
+        bool ok = false;
+        const int fpid = foregroundPid(&ok);
+        if (ok) {
+            ret = proc_pidinfo(fpid, PROC_PIDT_SHORTBSDINFO, 0, &bsdinfo, sizeof(bsdinfo));
+            if (ret == sizeof(bsdinfo)) {
+                setUserId(bsdinfo.pbsi_uid);
+            }
+            // This will cause constant opening of /etc/passwd
+            if (userNameRequired()) {
+                readUserName();
+                setUserNameRequired(false);
+            }
+        }
+
         return true;
     }
 
     bool readArguments(int pid) override
     {
-        Q_UNUSED(pid)
-        return false;
+        int managementInfoBase[3];
+        size_t size;
+        std::string procargs;
+
+        managementInfoBase[0] = CTL_KERN;
+        managementInfoBase[1] = KERN_PROCARGS2;
+        managementInfoBase[2] = pid;
+
+        // It is not clear on why this fails for some commands
+        if (sysctl(managementInfoBase, 3, nullptr, &size, nullptr, 0) == -1) {
+            qWarning() << "OS_MACOS: unable to obtain argument size for " << pid;
+            return false;
+        }
+
+        // Some macosx versions need extra space
+        const size_t argmax = size + 32;
+        procargs.resize(argmax);
+
+        if (sysctl(managementInfoBase, 3, &procargs[0], &size, nullptr, 0) == -1) {
+            qWarning() << "OS_MACOS: unable to obtain arguments for " << pid;
+            return false;
+        } else {
+            auto args = QString::fromStdString(procargs);
+            auto parts = args.split(QLatin1Char('\u0000'), Qt::SkipEmptyParts);
+            // Do a lot of data checks
+            if (parts.isEmpty()) {
+                return false;
+            }
+            /*  0: argc as \u####
+                1: full command path
+                2: command (no path)
+                3: first argument
+                4+: next arguments
+                argc+: a lot of other data including ENV
+            */
+            auto argcs = parts[0]; // first string argc
+            if (argcs.isEmpty()) {
+                return false;
+            }
+            auto argc = (int)QChar(argcs[0]).unicode();
+            if (argc < 1) { // trash
+                return false;
+            } else if (argc == 1) { // just command, no args
+                addArgument(parts[1]); // this is the full path + command
+                return true;
+            }
+
+            // Check argc + 2(argc/full cmd) is not larger then parts size
+            argc = qMin(argc + 2, parts.size());
+
+            /* The output is not obvious for some commands:
+               For example: 'man 3 sysctl' shows arg=4
+               0: \u0004; 1: /bin/bash; 2: /bin/sh; 3: /usr/bin/man; 4: 3; 5: sysctl
+             */
+            for (int i = 2; i < argc; i++) {
+                addArgument(parts[i]);
+            }
+            return true;
+        }
     }
 };
 
@@ -852,8 +1204,8 @@ private:
 class SolarisProcessInfo : public UnixProcessInfo
 {
 public:
-    explicit SolarisProcessInfo(int pid) :
-        UnixProcessInfo(pid)
+    explicit SolarisProcessInfo(int pid)
+        : UnixProcessInfo(pid)
     {
     }
 
@@ -879,6 +1231,16 @@ protected:
         }
     }
 
+    bool readProcessName(int /*pid*/) override
+    {
+        if (execNameFile->isOpen()) {
+            const QString data(execNameFile->readAll());
+            setName(execNameFile->readAll().constData());
+            return true;
+        }
+        return false;
+    }
+
 private:
     bool readProcInfo(int pid) override
     {
@@ -898,22 +1260,23 @@ private:
             info.pr_psargs[PRARGSZ - 1] = 0;
             addArgument(info.pr_psargs);
         }
+
+        _execNameFile = std::make_unique(new QFile());
+        _execNameFile->setFileName(QString("/proc/%1/execname").arg(pid));
+        _execNameFile->open(QIODevice::ReadOnly);
+
         return true;
     }
 
-    bool readArguments(int /*pid*/) override
-    {
-        // Handled in readProcInfo()
-        return false;
-    }
+    std::unique_ptr<QFile> _execNameFile;
 };
 #endif
 
-ProcessInfo *ProcessInfo::newInstance(int pid)
+ProcessInfo *ProcessInfo::newInstance(int pid, int sessionPid)
 {
     ProcessInfo *info;
 #if defined(Q_OS_LINUX)
-    info = new LinuxProcessInfo(pid);
+    info = new LinuxProcessInfo(pid, sessionPid);
 #elif defined(Q_OS_SOLARIS)
     info = new SolarisProcessInfo(pid);
 #elif defined(Q_OS_MACOS)

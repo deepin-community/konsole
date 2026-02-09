@@ -12,7 +12,6 @@
 
 namespace Konsole
 {
-
 class KeyboardTranslatorTest : public QObject
 {
     Q_OBJECT
@@ -20,11 +19,9 @@ class KeyboardTranslatorTest : public QObject
 private Q_SLOTS:
     void testEntryTextWildcards();
     void testEntryTextWildcards_data();
-    void testFallback();
     void testHexKeys();
 };
 
 }
 
 #endif // KEYBOARDTRANSLATORTEST_H
-

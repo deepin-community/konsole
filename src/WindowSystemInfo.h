@@ -9,11 +9,14 @@
 
 #include "konsoleprivate_export.h"
 
-namespace Konsole {
+namespace Konsole
+{
 class KONSOLEPRIVATE_EXPORT WindowSystemInfo
 {
 public:
     static bool HAVE_TRANSPARENCY;
+
+    static bool compositingActive();
 };
 }
 

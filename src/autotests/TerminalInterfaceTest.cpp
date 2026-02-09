@@ -13,12 +13,20 @@
 // Qt
 #include <QDir>
 #include <QSignalSpy>
-#include <QDebug>
 
 // KDE
 #include <KPluginFactory>
-#include <KPluginLoader>
-#include <qtest.h>
+
+// Others
+#if defined(Q_OS_LINUX)
+#include <unistd.h>
+#elif defined(Q_OS_OPENBSD)
+#include <kvm.h>
+#include <sys/param.h>
+#include <sys/sysctl.h>
+#endif
+
+#include <QTest>
 
 using namespace Konsole;
 
@@ -32,7 +40,7 @@ using namespace Konsole;
  *  int foregroundProcessId()
  *  QString foregroundProcessName()
  *  QString currentWorkingDirectory() const
-*/
+ */
 
 void TerminalInterfaceTest::initTestCase()
 {
@@ -99,14 +107,6 @@ void TerminalInterfaceTest::testTerminalInterface()
     // Start a shell in given directory
     terminal->showShellInDir(QDir::home().path());
 
-// After fa398f56, the CI test failed; also the KF was updated on that build.
-// TODO: research this more
-#if defined(Q_OS_FREEBSD)
-    return;
-#endif
-    // Skip this for now on FreeBSD
-    // -1 is current foreground process and name for process 0 is "kernel"
-
     int foregroundProcessId = terminal->foregroundProcessId();
     QCOMPARE(foregroundProcessId, -1);
     QString foregroundProcessName = terminal->foregroundProcessName();
@@ -114,7 +114,63 @@ void TerminalInterfaceTest::testTerminalInterface()
 
     // terminalProcessId() is the user's default shell
     // FIXME: find a way to verify this
-    // int terminalProcessId  = terminal->terminalProcessId();
+#if defined(Q_OS_LINUX)
+    int terminalProcessId = terminal->terminalProcessId();
+    const int uid = getuid();
+    QFile passwdFile(QStringLiteral("/etc/passwd"));
+    QString defaultExePath;
+
+    passwdFile.open(QIODevice::ReadOnly);
+
+    do {
+        const QString userData(QString::fromUtf8(passwdFile.readLine()));
+        const QStringList dataFields(userData.split(QLatin1Char(':')));
+        if (dataFields.at(2).toInt() == uid) {
+            defaultExePath = dataFields.at(6);
+        }
+    } while (defaultExePath.isEmpty());
+
+    passwdFile.close();
+
+    QFile procExeTarget(QStringLiteral("/proc/%1/exe").arg(terminalProcessId));
+    if (procExeTarget.exists()) {
+        QCOMPARE(procExeTarget.symLinkTarget(), defaultExePath.trimmed());
+    }
+#endif
+
+    // Nothing running in foreground
+    foregroundProcessId = terminal->foregroundProcessId();
+    QCOMPARE(foregroundProcessId, -1);
+    foregroundProcessName = terminal->foregroundProcessName();
+    QCOMPARE(foregroundProcessName, QString());
+
+    delete _terminalPart;
+}
+
+// Test with default shell running using QSignalSpy
+void TerminalInterfaceTest::testTerminalInterfaceUsingSpy()
+{
+#if defined(Q_OS_WIN)
+    return;
+#endif
+    QString currentDirectory;
+
+    // create a Konsole part and attempt to connect to it
+    _terminalPart = createPart();
+    if (_terminalPart == nullptr) {
+        QFAIL("konsolepart not found.");
+    }
+
+    TerminalInterface *terminal = qobject_cast<TerminalInterface *>(_terminalPart);
+    QVERIFY(terminal);
+
+    // Start a shell in given directory
+    terminal->showShellInDir(QDir::home().path());
+
+    int foregroundProcessId = terminal->foregroundProcessId();
+    QCOMPARE(foregroundProcessId, -1);
+    QString foregroundProcessName = terminal->foregroundProcessName();
+    QCOMPARE(foregroundProcessName, QString());
 
     // Let's try using QSignalSpy
     // https://community.kde.org/Guidelines_and_HOWTOs/UnitTests
@@ -133,7 +189,7 @@ void TerminalInterfaceTest::testTerminalInterface()
     // #1A - Test signal currentDirectoryChanged(QString)
     currentDirectory = QStringLiteral("/tmp");
     terminal->sendInput(QStringLiteral("cd ") + currentDirectory + QLatin1Char('\n'));
-    stateSpy.wait(2000);
+    stateSpy.wait(5000);
     QCOMPARE(stateSpy.count(), 1);
 
     // Correct result?
@@ -151,7 +207,7 @@ void TerminalInterfaceTest::testTerminalInterface()
     // #1B - Test signal currentDirectoryChanged(QString)
     // Invalid directory - no signal should be emitted
     terminal->sendInput(QStringLiteral("cd /usrADADFASDF\n"));
-    stateSpy.wait(2000);
+    stateSpy.wait(2500);
     QCOMPARE(stateSpy.count(), 0);
 
     // Should be no change since the above cd didn't work
@@ -161,15 +217,37 @@ void TerminalInterfaceTest::testTerminalInterface()
     // Test starting a new program
     QString command = QStringLiteral("top");
     terminal->sendInput(command + QLatin1Char('\n'));
-    stateSpy.wait(2000);
-    // FIXME: find a good way to validate process id of 'top'
+    stateSpy.wait(2500);
     foregroundProcessId = terminal->foregroundProcessId();
     QVERIFY(foregroundProcessId != -1);
+
+// Check that pid indeed belongs to a process running 'top'
+#if defined(Q_OS_LINUX)
+    QFile procInfo(QStringLiteral("/proc/%1/stat").arg(foregroundProcessId));
+    QVERIFY(procInfo.open(QIODevice::ReadOnly));
+    const QString data(QString::fromUtf8(procInfo.readAll()));
+    const int nameStartIdx = data.indexOf(QLatin1Char('(')) + 1;
+    const QString name(data.mid(nameStartIdx, data.lastIndexOf(QLatin1Char(')')) - nameStartIdx));
+    QCOMPARE(name, command);
+#elif defined(Q_OS_SOLARIS)
+    QFile procExeTarget(QStringLiteral("/proc/%1/execname").arg(foregroundProcessId));
+    QVERIFY(procExeTarget.open(QIODevice::ReadOnly));
+    QCOMPARE(QStringLiteral(procExeTarget.readAll()), command);
+#elif defined(Q_OS_OPENBSD)
+    kvm_t *kd = kvm_openfiles(NULL, NULL, NULL, O_RD_ONLY, NULL);
+    int count;
+    auto kProcStruct = ::kvm_getprocs(kd, KERN_PROC_PID, foregroundProcessId, &count);
+    QCOMPARE(count, 1);
+    QCOMPARE(QStringLiteral(kProcStruct->p_comm), command);
+    kvm_close(kd);
+#endif
+
+    // check that Terminal::foregroundProcessName outputs name of correct command
     foregroundProcessName = terminal->foregroundProcessName();
     QCOMPARE(foregroundProcessName, command);
 
     terminal->sendInput(QStringLiteral("q"));
-    stateSpy.wait(2000);
+    stateSpy.wait(2500);
 
     // Nothing running in foreground
     foregroundProcessId = terminal->foregroundProcessId();
@@ -189,19 +267,18 @@ void TerminalInterfaceTest::testTerminalInterface()
     QCOMPARE(destroyedSpy.count(), 1);
 }
 
+// Oct 2023: KParts merge TerminalInterfaceV2 into TerminalInterface
 void TerminalInterfaceTest::testTerminalInterfaceV2()
 {
-#ifdef USE_TERMINALINTERFACEV2
-    Profile::Ptr testProfile(new Profile);
-    testProfile->useFallback();
-    ProfileManager::instance()->addProfile(testProfile);
+    // Use the built-in profile for testing
+    Profile::Ptr testProfile = ProfileManager::instance()->builtinProfile();
 
     _terminalPart = createPart();
     if (_terminalPart == nullptr) {
         QFAIL("konsolepart not found.");
     }
 
-    TerminalInterfaceV2 *terminal = qobject_cast<TerminalInterfaceV2*>(_terminalPart);
+    TerminalInterface *terminal = qobject_cast<TerminalInterface *>(_terminalPart);
 
     QVERIFY(terminal);
     QVERIFY(terminal->setCurrentProfile(testProfile->name()));
@@ -213,26 +290,19 @@ void TerminalInterfaceTest::testTerminalInterfaceV2()
     QCOMPARE(terminal->profileProperty(QStringLiteral("ShowTerminalSizeHint")), testProfile->showTerminalSizeHint());
     QCOMPARE(terminal->profileProperty(QStringLiteral("Environment")), testProfile->environment());
     QCOMPARE(terminal->profileProperty(QStringLiteral("BellMode")), testProfile->property<QVariant>(Profile::Property::BellMode));
-#else
-    QSKIP("TerminalInterfaceV2 not enabled", SkipSingle);
-#endif
 }
 
 KParts::Part *TerminalInterfaceTest::createPart()
 {
-    auto konsolePartPlugin = KPluginLoader::findPlugin(QStringLiteral("konsolepart"));
-    if (konsolePartPlugin.isNull()) {
-        return nullptr;
-    }
+    const KPluginMetaData metaData(QStringLiteral("konsolepart"));
+    Q_ASSERT(metaData.isValid());
 
-    KPluginFactory *factory = KPluginLoader(konsolePartPlugin).factory();
-    if (factory == nullptr) {       // not found
-        return nullptr;
-    }
+    KPluginFactory::Result<KParts::Part> result = KPluginFactory::instantiatePlugin<KParts::Part>(metaData, this);
+    Q_ASSERT(result);
 
-    auto *terminalPart = factory->create<KParts::Part>(this);
-
-    return terminalPart;
+    return result.plugin;
 }
 
 QTEST_MAIN(TerminalInterfaceTest)
+
+#include "moc_TerminalInterfaceTest.cpp"

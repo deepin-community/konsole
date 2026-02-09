@@ -13,14 +13,13 @@
 using Konsole::ShellCommand;
 
 ShellCommand::ShellCommand(const QString &aCommand)
+    : _arguments(KShell::splitArgs(aCommand))
 {
-    _arguments = KShell::splitArgs(aCommand);
 }
 
 ShellCommand::ShellCommand(const QString &aCommand, const QStringList &aArguments)
+    : _arguments(aArguments)
 {
-    _arguments = aArguments;
-
     if (!_arguments.isEmpty()) {
         _arguments[0] = aCommand;
     }
@@ -32,23 +31,23 @@ QString ShellCommand::fullCommand() const
     for (int i = 0; i < quotedArgs.count(); i++) {
         QString arg = quotedArgs.at(i);
         bool hasSpace = false;
-        for (int j = 0; j < arg.count(); j++) {
+        for (int j = 0; j < arg.length(); j++) {
             if (arg[j].isSpace()) {
                 hasSpace = true;
             }
         }
         if (hasSpace) {
-            quotedArgs[i] = QLatin1Char('\"') + arg + QLatin1Char('\"');
+            quotedArgs[i] = QStringLiteral(u"\"") + arg + QStringLiteral(u"\"");
         }
     }
-    return quotedArgs.join(QLatin1Char(' '));
+    return quotedArgs.join(QStringLiteral(u" "));
 }
 
 QString ShellCommand::command() const
 {
     if (!_arguments.isEmpty()) {
         return _arguments[0];
-    } 
+    }
     return QString();
 }
 
@@ -99,7 +98,7 @@ bool ShellCommand::expandEnv(QString &text)
     const QLatin1Char dollarChar('$');
     const QLatin1Char backslashChar('\\');
 
-    int dollarPos = 0;
+    qsizetype dollarPos = 0;
     bool expanded = false;
 
     // find and expand all environment variables beginning with '$'
@@ -121,13 +120,13 @@ bool ShellCommand::expandEnv(QString &text)
             continue;
         }
 
-        int endPos = dollarPos + 1;
+        qsizetype endPos = dollarPos + 1;
         Q_ASSERT(endPos < text.length());
         while (endPos < text.length() && isValidEnvCharacter(text.at(endPos))) {
             endPos++;
         }
 
-        const int len = endPos - dollarPos;
+        const qsizetype len = endPos - dollarPos;
         const QString key = text.mid(dollarPos + 1, len - 1);
         const QString value = QString::fromLocal8Bit(qgetenv(key.toLocal8Bit().constData()));
 

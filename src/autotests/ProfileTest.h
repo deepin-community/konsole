@@ -11,20 +11,22 @@
 
 namespace Konsole
 {
-
 class ProfileTest : public QObject
 {
     Q_OBJECT
 
 private Q_SLOTS:
+    void initTestCase();
     void testProfile();
     void testClone();
     void testProfileGroup();
     void testProfileFileNames();
-    void testFallbackProfile();
+    void testProfileNameSorting();
+    void testBuiltinProfile();
+    void testLoadProfileNamedAsBuiltin();
+    void testInvalidParentProfile();
 };
 
 }
 
 #endif // PROFILETEST_H
-

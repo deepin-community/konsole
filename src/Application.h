@@ -11,13 +11,14 @@
 #include <QCommandLineParser>
 
 // Konsole
+#include "konsoleapp_export.h"
+#include "pluginsystem/PluginManager.h"
+#include "profile/Profile.h"
+#include "terminalDisplay/TerminalDisplay.h"
 #include "widgets/ViewSplitter.h"
 
-#include "pluginsystem/PluginManager.h"
-
-#include "konsole_export.h"
-
-namespace Konsole {
+namespace Konsole
+{
 class MainWindow;
 class Session;
 class Profile;
@@ -34,14 +35,13 @@ class Profile;
  * The factory used to create new terminal sessions can be retrieved using
  * the sessionManager() accessor.
  */
-class KONSOLE_EXPORT Application : public QObject
+class KONSOLEAPP_EXPORT Application : public QObject
 {
     Q_OBJECT
 
 public:
     /** Constructs a new Konsole application. */
-    explicit Application(QSharedPointer<QCommandLineParser> parser,
-                         const QStringList &customCommand);
+    explicit Application(QSharedPointer<QCommandLineParser> parser, const QStringList &customCommand);
 
     static void populateCommandLineParser(QCommandLineParser *parser);
     static QStringList getCustomCommand(QStringList &args);
@@ -60,7 +60,7 @@ public:
 
 private Q_SLOTS:
     void createWindow(const QExplicitlySharedDataPointer<Profile> &profile, const QString &directory);
-    void detachTerminals(ViewSplitter *splitter, const QHash<TerminalDisplay*, Session*>& sessionsMap);
+    void detachTerminals(MainWindow *currentWindow, ViewSplitter *splitter, const QHash<TerminalDisplay *, Session *> &sessionsMap);
 
     void toggleBackgroundInstance();
 
@@ -84,7 +84,6 @@ private:
     QSharedPointer<QCommandLineParser> m_parser;
     QStringList m_customCommand;
     PluginManager m_pluginManager;
-
 };
 }
-#endif  // APPLICATION_H
+#endif // APPLICATION_H

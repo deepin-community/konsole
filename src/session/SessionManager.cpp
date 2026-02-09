@@ -9,65 +9,55 @@
 // Own
 #include "SessionManager.h"
 
-#include "konsoledebug.h"
-
 // Qt
 #include <QStringList>
-#include <QTextCodec>
 
 // KDE
 #include <KConfig>
 #include <KConfigGroup>
 
 // Konsole
-#include "ShouldApplyProperty.h"
+#include "Emulation.h" // to connect the URL escape sequence extractor
 #include "Enumeration.h"
-#include "Screen.h"
 #include "EscapeSequenceUrlExtractor.h"
+#include "Screen.h"
+#include "ShouldApplyProperty.h"
+#include "konsoledebug.h"
 
-#include "history/compact/CompactHistoryType.h"
 #include "history/HistoryTypeFile.h"
 #include "history/HistoryTypeNone.h"
+#include "history/compact/CompactHistoryType.h"
 
-#include "profile/ProfileManager.h"
 #include "profile/ProfileCommandParser.h"
+#include "profile/ProfileManager.h"
 
 #include "Session.h"
-#include "SessionController.h"
 
 #include "terminalDisplay/TerminalDisplay.h"
 #include "terminalDisplay/TerminalFonts.h"
 
 using namespace Konsole;
 
-SessionManager::SessionManager() :
-    _sessions(QList<Session *>()),
-    _sessionProfiles(QHash<Session *, Profile::Ptr>()),
-    _sessionRuntimeProfiles(QHash<Session *, Profile::Ptr>()),
-    _restoreMapping(QHash<Session *, int>()),
-    _isClosingAllSessions(false)
+SessionManager::SessionManager()
 {
     ProfileManager *profileMananger = ProfileManager::instance();
-    connect(profileMananger, &Konsole::ProfileManager::profileChanged, this,
-            &Konsole::SessionManager::profileChanged);
+    connect(profileMananger, &Konsole::ProfileManager::profileChanged, this, &Konsole::SessionManager::profileChanged);
 }
 
 SessionManager::~SessionManager()
 {
     if (!_sessions.isEmpty()) {
-        qCDebug(KonsoleDebug) << "Konsole SessionManager destroyed with"
-                              << _sessions.count()
-                              <<"session(s) still alive";
+        qCDebug(KonsoleDebug) << "Konsole SessionManager destroyed with" << _sessions.count() << "session(s) still alive";
         // ensure that the Session doesn't later try to call back and do things to the
         // SessionManager
-        for (Session *session : qAsConst(_sessions)) {
+        for (Session *session : std::as_const(_sessions)) {
             disconnect(session, nullptr, this, nullptr);
         }
     }
 }
 
 Q_GLOBAL_STATIC(SessionManager, theSessionManager)
-SessionManager* SessionManager::instance()
+SessionManager *SessionManager::instance()
 {
     return theSessionManager;
 }
@@ -80,7 +70,7 @@ bool SessionManager::isClosingAllSessions() const
 void SessionManager::closeAllSessions()
 {
     _isClosingAllSessions = true;
-    for (Session *session : qAsConst(_sessions)) {
+    for (Session *session : std::as_const(_sessions)) {
         session->close();
     }
     _sessions.clear();
@@ -102,21 +92,19 @@ Session *SessionManager::createSession(Profile::Ptr profile)
         ProfileManager::instance()->addProfile(profile);
     }
 
-    //configuration information found, create a new session based on this
+    // configuration information found, create a new session based on this
     auto session = new Session();
     Q_ASSERT(session);
     applyProfile(session, profile, false);
 
-    connect(session, &Konsole::Session::profileChangeCommandReceived, this,
-            &Konsole::SessionManager::sessionProfileCommandReceived);
+    connect(session, &Konsole::Session::profileChangeCommandReceived, this, [this, session](const QString &text) {
+        sessionProfileCommandReceived(session, text);
+    });
 
-    //ask for notification when session dies
-    connect(session, &Konsole::Session::finished, this,
-            [this, session]() {
-                sessionTerminated(session);
-            });
+    // ask for notification when session dies
+    connect(session, &Konsole::Session::finished, this, &SessionManager::sessionTerminated);
 
-    //add session to active list
+    // add session to active list
     _sessions << session;
     _sessionProfiles.insert(session, profile);
 
@@ -141,7 +129,7 @@ void SessionManager::sessionTerminated(Session *session)
 
 void SessionManager::applyProfile(const Profile::Ptr &profile, bool modifiedPropertiesOnly)
 {
-    for (Session *session : qAsConst(_sessions)) {
+    for (Session *session : std::as_const(_sessions)) {
         if (_sessionProfiles[session] == profile) {
             applyProfile(session, profile, modifiedPropertiesOnly);
         }
@@ -168,8 +156,7 @@ void SessionManager::setSessionProfile(Session *session, Profile::Ptr profile)
     Q_EMIT sessionUpdated(session);
 }
 
-void SessionManager::applyProfile(Session *session, const Profile::Ptr &profile,
-                                  bool modifiedPropertiesOnly)
+void SessionManager::applyProfile(Session *session, const Profile::Ptr &profile, bool modifiedPropertiesOnly)
 {
     Q_ASSERT(profile);
     _sessionProfiles[session] = profile;
@@ -205,19 +192,21 @@ void SessionManager::applyProfile(Session *session, const Profile::Ptr &profile,
         // 18.08.0  -> 180800
         QStringList list = QStringLiteral(KONSOLE_VERSION).split(QLatin1Char('.'));
         if (list[2].length() < 2) {
-                list[2].prepend(QLatin1String("0"));
+            list[2].prepend(QLatin1String("0"));
         }
         const QString &numericVersion = list.join(QString());
 
         QStringList environment = profile->environment();
         environment << QStringLiteral("PROFILEHOME=%1").arg(profile->defaultWorkingDirectory());
         environment << QStringLiteral("KONSOLE_VERSION=%1").arg(numericVersion);
-
+#ifdef Q_OS_WIN
+        // Needed on windows otherwise powershell will refuse to start
+        environment += QProcess::systemEnvironment();
+#endif
         session->setEnvironment(environment);
     }
 
-    if (apply.shouldApply(Profile::TerminalColumns)
-        || apply.shouldApply(Profile::TerminalRows)) {
+    if (apply.shouldApply(Profile::TerminalColumns) || apply.shouldApply(Profile::TerminalRows)) {
         const auto highlightScrolledLines = profile->property<bool>(Profile::HighlightScrolledLines);
         const auto rows = profile->property<int>(Profile::TerminalRows);
         auto columns = profile->property<int>(Profile::TerminalColumns);
@@ -240,12 +229,10 @@ void SessionManager::applyProfile(Session *session, const Profile::Ptr &profile,
     // Preserve tab title changes, made by the user, when applying profile
     // changes or previewing color schemes
     if (apply.shouldApply(Profile::LocalTabTitleFormat) && !session->isTabTitleSetByUser()) {
-        session->setTabTitleFormat(Session::LocalTabTitle,
-                                   profile->localTabTitleFormat());
+        session->setTabTitleFormat(Session::LocalTabTitle, profile->localTabTitleFormat());
     }
     if (apply.shouldApply(Profile::RemoteTabTitleFormat) && !session->isTabTitleSetByUser()) {
-        session->setTabTitleFormat(Session::RemoteTabTitle,
-                                   profile->remoteTabTitleFormat());
+        session->setTabTitleFormat(Session::RemoteTabTitle, profile->remoteTabTitleFormat());
     }
     if (apply.shouldApply(Profile::TabColor) && !session->isTabColorSetByUser()) {
         session->setColor(profile->tabColor());
@@ -259,8 +246,7 @@ void SessionManager::applyProfile(Session *session, const Profile::Ptr &profile,
             session->setHistoryType(HistoryTypeNone());
             break;
 
-        case Enum::FixedSizeHistory:
-        {
+        case Enum::FixedSizeHistory: {
             int lines = profile->historySize();
             session->setHistoryType(CompactHistoryType(lines));
             break;
@@ -279,39 +265,52 @@ void SessionManager::applyProfile(Session *session, const Profile::Ptr &profile,
 
     // Encoding
     if (apply.shouldApply(Profile::DefaultEncoding)) {
-        QByteArray name = profile->defaultEncoding().toUtf8();
-        session->setCodec(QTextCodec::codecForName(name));
+        session->setCodec(profile->defaultEncoding().toUtf8());
     }
 
     // Monitor Silence
     if (apply.shouldApply(Profile::SilenceSeconds)) {
         session->setMonitorSilenceSeconds(profile->silenceSeconds());
     }
-
-    for (TerminalDisplay *view : session->views()) {
-        view->screenWindow()->screen()->urlExtractor()->setAllowedLinkSchema(profile->escapedLinksSchema());
-        view->screenWindow()->screen()->setReflowLines(profile->property<bool>(Profile::ReflowLines));
+    if (apply.shouldApply(Profile::AllowEscapedLinks) || apply.shouldApply(Profile::ReflowLines) || apply.shouldApply(Profile::IgnoreWcWidth)) {
+        const bool shouldEnableUrlExtractor = profile->allowEscapedLinks();
+        const bool enableReflowLines = profile->property<bool>(Profile::ReflowLines);
+        const bool ignoreWcWidth = profile->property<bool>(Profile::IgnoreWcWidth);
+        for (TerminalDisplay *view : session->views()) {
+            view->screenWindow()->screen()->setReflowLines(enableReflowLines);
+            view->screenWindow()->screen()->setIgnoreWcWidth(ignoreWcWidth);
+            view->screenWindow()->screen()->setEnableUrlExtractor(shouldEnableUrlExtractor);
+            if (shouldEnableUrlExtractor) {
+                view->screenWindow()->screen()->urlExtractor()->setAllowedLinkSchema(profile->escapedLinksSchema());
+                connect(session->emulation(),
+                        &Emulation::toggleUrlExtractionRequest,
+                        view->screenWindow()->screen()->urlExtractor(),
+                        &EscapeSequenceUrlExtractor::toggleUrlInput);
+            }
+        }
     }
 }
 
-void SessionManager::sessionProfileCommandReceived(const QString &text)
+void SessionManager::sessionProfileCommandReceived(Session *session, const QString &text)
 {
-    auto *session = qobject_cast<Session *>(sender());
     Q_ASSERT(session);
 
     // store the font for each view if zoom was applied so that they can
     // be restored after applying the new profile
-    QHash<TerminalDisplay *, QFont> zoomFontSizes;
+    struct ZoomFontInfo {
+        TerminalDisplay *display = nullptr;
+        QFont font;
+    };
+    std::vector<ZoomFontInfo> zoomFontSizes;
+
     const QList<TerminalDisplay *> viewsList = session->views();
+
     for (TerminalDisplay *view : viewsList) {
-        const QFont &viewCurFont = view->terminalFont()->getVTFont();
+        const QFont viewCurFont = view->terminalFont()->getVTFont();
         if (viewCurFont != _sessionProfiles[session]->font()) {
-            zoomFontSizes.insert(view, viewCurFont);
+            zoomFontSizes.push_back({view, viewCurFont});
         }
     }
-
-    ProfileCommandParser parser;
-    QHash<Profile::Property, QVariant> changes = parser.parse(text);
 
     Profile::Ptr newProfile;
     if (!_sessionRuntimeProfiles.contains(session)) {
@@ -321,22 +320,15 @@ void SessionManager::sessionProfileCommandReceived(const QString &text)
         newProfile = _sessionRuntimeProfiles[session];
     }
 
-    QHashIterator<Profile::Property, QVariant> iter(changes);
-    while (iter.hasNext()) {
-        iter.next();
-        newProfile->setProperty(iter.key(), iter.value());
-    }
+    ProfileCommandParser parser;
+    newProfile->assignProperties(parser.parse(text));
 
     _sessionProfiles[session] = newProfile;
     applyProfile(newProfile, true);
     Q_EMIT sessionUpdated(session);
 
-    if (!zoomFontSizes.isEmpty()) {
-        QHashIterator<TerminalDisplay *, QFont> it(zoomFontSizes);
-        while (it.hasNext()) {
-            it.next();
-            it.key()->terminalFont()->setVTFont(it.value());
-        }
+    for (auto &[view, font] : zoomFontSizes) {
+        view->terminalFont()->setVTFont(font);
     }
 }
 
@@ -347,18 +339,17 @@ void SessionManager::saveSessions(KConfig *config)
     int n = 1;
     _restoreMapping.clear();
 
-    for (Session *session : qAsConst(_sessions)) {
+    for (Session *session : std::as_const(_sessions)) {
         QString name = QLatin1String("Session") + QString::number(n);
         KConfigGroup group(config, name);
 
-        group.writePathEntry("Profile",
-                             _sessionProfiles.value(session)->path());
+        group.writePathEntry("Profile", _sessionProfiles.value(session)->path());
         session->saveSession(group);
         _restoreMapping.insert(session, n);
         n++;
     }
 
-    KConfigGroup group(config, "Number");
+    KConfigGroup group(config, QStringLiteral("Number"));
     group.writeEntry("NumberOfSessions", _sessions.count());
 }
 
@@ -369,7 +360,7 @@ int SessionManager::getRestoreId(Session *session)
 
 void SessionManager::restoreSessions(KConfig *config)
 {
-    KConfigGroup group(config, "Number");
+    KConfigGroup group(config, QStringLiteral("Number"));
     const int sessions = group.readEntry("NumberOfSessions", 0);
 
     // Any sessions saved?
@@ -389,7 +380,7 @@ void SessionManager::restoreSessions(KConfig *config)
 
 Session *SessionManager::idToSession(int id)
 {
-    for (Session *session : qAsConst(_sessions)) {
+    for (Session *session : std::as_const(_sessions)) {
         if (session->sessionId() == id) {
             return session;
         }
@@ -398,3 +389,5 @@ Session *SessionManager::idToSession(int id)
     qCDebug(KonsoleDebug) << "Failed to find session for ID" << id;
     return nullptr;
 }
+
+#include "moc_SessionManager.cpp"

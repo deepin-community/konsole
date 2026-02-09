@@ -13,31 +13,31 @@
 #include <QList>
 class QAction;
 
-namespace Konsole {
+namespace Konsole
+{
 /**
-    * Hotspot type created by UrlFilter instances.  The activate() method opens a web browser
-    * at the given URL when called.
-    */
-class UrlFilterHotSpot : public RegExpFilterHotSpot
+ * Hotspot type created by UrlFilter instances.  The activate() method opens a web browser
+ * at the given URL when called.
+ */
+class KONSOLEPRIVATE_EXPORT UrlFilterHotSpot : public RegExpFilterHotSpot
 {
 public:
-    UrlFilterHotSpot(int startLine, int startColumn, int endLine, int endColumn,
-            const QStringList &capturedTexts);
+    UrlFilterHotSpot(int startLine, int startColumn, int endLine, int endColumn, const QStringList &capturedTexts);
     ~UrlFilterHotSpot() override;
 
     QList<QAction *> actions() override;
 
     /**
-        * Open a web browser at the current URL.  The url itself can be determined using
-        * the capturedTexts() method.
-        */
+     * Open a web browser at the current URL.  The url itself can be determined using
+     * the capturedTexts() method.
+     */
     void activate(QObject *object = nullptr) override;
 
 private:
     enum UrlType {
         StandardUrl,
         Email,
-        Unknown
+        Unknown,
     };
     UrlType urlType() const;
 };

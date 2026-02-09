@@ -8,16 +8,17 @@
 
 // Own
 #include "ColorScheme.h"
-#include "hsluv.h"
 #include "RandomizationRange.h"
+#include "hsluv.h"
 
 // Qt
-#include <QPainter>
+#include <QApplication>
+#include <QMetaEnum>
 
 // KDE
 #include <KConfig>
-#include <KLocalizedString>
 #include <KConfigGroup>
+#include <KLocalizedString>
 
 // STL
 #include <random>
@@ -25,18 +26,24 @@
 // Konsole
 #include "colorschemedebug.h"
 
-namespace {
+// define DEBUG_LOADING_TIME
+#ifdef DEBUG_LOADING_TIME
+#include <QElapsedTimer>
+#endif
+
+namespace
+{
 const int FGCOLOR_INDEX = 0;
 const int BGCOLOR_INDEX = 1;
 
-const char RandomHueRangeKey[]           = "RandomHueRange";
-const char RandomSaturationRangeKey[]    = "RandomSaturationRange";
-const char RandomLightnessRangeKey[]     = "RandomLightnessRange";
+const char RandomHueRangeKey[] = "RandomHueRange";
+const char RandomSaturationRangeKey[] = "RandomSaturationRange";
+const char RandomLightnessRangeKey[] = "RandomLightnessRange";
 const char EnableColorRandomizationKey[] = "ColorRandomization";
 
-const double MaxHue        = 360.0;
+const double MaxHue = 360.0;
 const double MaxSaturation = 100.0;
-const double MaxLightness  = 100.0;
+const double MaxLightness = 100.0;
 }
 
 using namespace Konsole;
@@ -77,10 +84,10 @@ const QColor ColorScheme::defaultTable[TABLE_COLORS] = {
     QColor(0x00, 0x00, 0x65),
     QColor(0x65, 0x00, 0x65),
     QColor(0x00, 0x65, 0x65),
-    QColor(0x65, 0x65, 0x65)
+    QColor(0x65, 0x65, 0x65),
 };
 
-const char * const ColorScheme::colorNames[TABLE_COLORS] = {
+const char *const ColorScheme::colorNames[TABLE_COLORS] = {
     "Foreground",
     "Background",
     "Color0",
@@ -110,39 +117,40 @@ const char * const ColorScheme::colorNames[TABLE_COLORS] = {
     "Color4Faint",
     "Color5Faint",
     "Color6Faint",
-    "Color7Faint"
+    "Color7Faint",
 };
-const char * const ColorScheme::translatedColorNames[TABLE_COLORS] = {
-    I18N_NOOP2("@item:intable palette", "Foreground"),
-    I18N_NOOP2("@item:intable palette", "Background"),
-    I18N_NOOP2("@item:intable palette", "Color 1"),
-    I18N_NOOP2("@item:intable palette", "Color 2"),
-    I18N_NOOP2("@item:intable palette", "Color 3"),
-    I18N_NOOP2("@item:intable palette", "Color 4"),
-    I18N_NOOP2("@item:intable palette", "Color 5"),
-    I18N_NOOP2("@item:intable palette", "Color 6"),
-    I18N_NOOP2("@item:intable palette", "Color 7"),
-    I18N_NOOP2("@item:intable palette", "Color 8"),
-    I18N_NOOP2("@item:intable palette", "Foreground (Intense)"),
-    I18N_NOOP2("@item:intable palette", "Background (Intense)"),
-    I18N_NOOP2("@item:intable palette", "Color 1 (Intense)"),
-    I18N_NOOP2("@item:intable palette", "Color 2 (Intense)"),
-    I18N_NOOP2("@item:intable palette", "Color 3 (Intense)"),
-    I18N_NOOP2("@item:intable palette", "Color 4 (Intense)"),
-    I18N_NOOP2("@item:intable palette", "Color 5 (Intense)"),
-    I18N_NOOP2("@item:intable palette", "Color 6 (Intense)"),
-    I18N_NOOP2("@item:intable palette", "Color 7 (Intense)"),
-    I18N_NOOP2("@item:intable palette", "Color 8 (Intense)"),
-    I18N_NOOP2("@item:intable palette", "Foreground (Faint)"),
-    I18N_NOOP2("@item:intable palette", "Background (Faint)"),
-    I18N_NOOP2("@item:intable palette", "Color 1 (Faint)"),
-    I18N_NOOP2("@item:intable palette", "Color 2 (Faint)"),
-    I18N_NOOP2("@item:intable palette", "Color 3 (Faint)"),
-    I18N_NOOP2("@item:intable palette", "Color 4 (Faint)"),
-    I18N_NOOP2("@item:intable palette", "Color 5 (Faint)"),
-    I18N_NOOP2("@item:intable palette", "Color 6 (Faint)"),
-    I18N_NOOP2("@item:intable palette", "Color 7 (Faint)"),
-    I18N_NOOP2("@item:intable palette", "Color 8 (Faint)")
+
+const KLazyLocalizedString ColorScheme::translatedColorNames[TABLE_COLORS] = {
+    kli18nc("@item:intable palette", "Foreground"),
+    kli18nc("@item:intable palette", "Background"),
+    kli18nc("@item:intable palette", "Color 1"),
+    kli18nc("@item:intable palette", "Color 2"),
+    kli18nc("@item:intable palette", "Color 3"),
+    kli18nc("@item:intable palette", "Color 4"),
+    kli18nc("@item:intable palette", "Color 5"),
+    kli18nc("@item:intable palette", "Color 6"),
+    kli18nc("@item:intable palette", "Color 7"),
+    kli18nc("@item:intable palette", "Color 8"),
+    kli18nc("@item:intable palette", "Foreground (Intense)"),
+    kli18nc("@item:intable palette", "Background (Intense)"),
+    kli18nc("@item:intable palette", "Color 1 (Intense)"),
+    kli18nc("@item:intable palette", "Color 2 (Intense)"),
+    kli18nc("@item:intable palette", "Color 3 (Intense)"),
+    kli18nc("@item:intable palette", "Color 4 (Intense)"),
+    kli18nc("@item:intable palette", "Color 5 (Intense)"),
+    kli18nc("@item:intable palette", "Color 6 (Intense)"),
+    kli18nc("@item:intable palette", "Color 7 (Intense)"),
+    kli18nc("@item:intable palette", "Color 8 (Intense)"),
+    kli18nc("@item:intable palette", "Foreground (Faint)"),
+    kli18nc("@item:intable palette", "Background (Faint)"),
+    kli18nc("@item:intable palette", "Color 1 (Faint)"),
+    kli18nc("@item:intable palette", "Color 2 (Faint)"),
+    kli18nc("@item:intable palette", "Color 3 (Faint)"),
+    kli18nc("@item:intable palette", "Color 4 (Faint)"),
+    kli18nc("@item:intable palette", "Color 5 (Faint)"),
+    kli18nc("@item:intable palette", "Color 6 (Faint)"),
+    kli18nc("@item:intable palette", "Color 7 (Faint)"),
+    kli18nc("@item:intable palette", "Color 8 (Faint)"),
 };
 
 QString ColorScheme::colorNameForIndex(int index)
@@ -155,32 +163,31 @@ QString ColorScheme::colorNameForIndex(int index)
 QString ColorScheme::translatedColorNameForIndex(int index)
 {
     Q_ASSERT(index >= 0 && index < TABLE_COLORS);
-
-    return i18nc("@item:intable palette", translatedColorNames[index]);
+    return translatedColorNames[index].toString();
 }
 
-ColorScheme::ColorScheme() :
-    _description(QString()),
-    _name(QString()),
-    _table(nullptr),
-    _randomTable(nullptr),
-    _opacity(1.0),
-    _blur(false),
-    _colorRandomization(false),
-    _wallpaper(nullptr)
+ColorScheme::ColorScheme()
+    : _description(QString())
+    , _name(QString())
+    , _table(nullptr)
+    , _randomTable(nullptr)
+    , _opacity(1.0)
+    , _blur(false)
+    , _colorRandomization(false)
+    , _wallpaper(nullptr)
 {
-    setWallpaper(QString());
+    setWallpaper(QString(), ColorSchemeWallpaper::Tile, QPointF(0.5, 0.5), 1.0, ColorSchemeWallpaper::NoFlip);
 }
 
-ColorScheme::ColorScheme(const ColorScheme &other) :
-    _description(QString()),
-    _name(QString()),
-    _table(nullptr),
-    _randomTable(nullptr),
-    _opacity(other._opacity),
-    _blur(other._blur),
-    _colorRandomization(other._colorRandomization),
-    _wallpaper(other._wallpaper)
+ColorScheme::ColorScheme(const ColorScheme &other)
+    : _description(QString())
+    , _name(QString())
+    , _table(nullptr)
+    , _randomTable(nullptr)
+    , _opacity(other._opacity)
+    , _blur(other._blur)
+    , _colorRandomization(other._colorRandomization)
+    , _wallpaper(other._wallpaper)
 {
     setName(other.name());
     setDescription(other.description());
@@ -239,33 +246,31 @@ void ColorScheme::setColorTableEntry(int index, const QColor &entry)
         _table[index] = entry;
     } else {
         _table[index] = defaultTable[index];
-        qCDebug(ColorSchemeDebug)<<"ColorScheme"<<name()<<"has an invalid color index"<<index<<", using default table color";
+        qCDebug(ColorSchemeDebug) << "ColorScheme" << name() << "has an invalid color index" << index << ", using default table color";
     }
 }
 
-QColor ColorScheme::colorEntry(int index, uint randomSeed) const
+QColor ColorScheme::colorEntry(int index, uint sessionId) const
 {
     Q_ASSERT(index >= 0 && index < TABLE_COLORS);
 
     QColor entry = colorTable()[index];
 
-    if (!_colorRandomization || randomSeed == 0 || _randomTable == nullptr
-            || _randomTable[index].isNull()) {
+    if (!_colorRandomization || sessionId == 0 || _randomTable == nullptr || _randomTable[index].isNull()) {
         return entry;
     }
 
     double baseHue;
     double baseSaturation;
     double baseLightness;
-    rgb2hsluv(entry.redF(), entry.greenF(), entry.blueF(),
-              &baseHue, &baseSaturation, &baseLightness);
+    rgb2hsluv(entry.redF(), entry.greenF(), entry.blueF(), &baseHue, &baseSaturation, &baseLightness);
 
     const RandomizationRange &range = _randomTable[index];
 
     // 32-bit Mersenne Twister
     // Can't use default_random_engine, because in GCC this maps to
     // minstd_rand0 which always gives us 0 on the first number.
-    std::mt19937 randomEngine(randomSeed);
+    std::mt19937 randomEngine(sessionId | qApp->applicationPid() << 10);
 
     // Use hues located around base color's hue.
     // H=0 [|=      =]    H=128 [   =|=   ]    H=360 [=      =|]
@@ -290,15 +295,16 @@ QColor ColorScheme::colorEntry(int index, uint randomSeed) const
     if (qFuzzyCompare(minSaturation, maxSaturation)) {
         saturation = baseSaturation;
     } else {
-        std::piecewise_linear_distribution<> saturationDistribution({minSaturation, maxSaturation},
-                                                                    [](double v) { return v; });
+        std::piecewise_linear_distribution<> saturationDistribution({minSaturation, maxSaturation}, [](double v) {
+            return v;
+        });
         saturation = saturationDistribution(randomEngine);
     }
 
     // Lightness range has base value at its center. The base
     // value is clamped to prevent the range from shrinking.
     // L=0 [=|=        ]    L=50 [    =|=    ]    L=100 [        =|=]
-    baseLightness = qBound(range.lightness / 2.0, baseLightness , MaxLightness - range.lightness);
+    baseLightness = qBound(range.lightness / 2.0, baseLightness, MaxLightness - range.lightness);
     const double minLightness = qMax(baseLightness - range.lightness / 2.0, 0.0);
     const double maxLightness = qMin(baseLightness + range.lightness / 2.0, MaxLightness);
     // Use triangular distribution with peak at L=50.0.
@@ -307,7 +313,9 @@ QColor ColorScheme::colorEntry(int index, uint randomSeed) const
     if (qFuzzyCompare(minLightness, maxLightness)) {
         lightness = baseLightness;
     } else {
-        static const auto lightnessWeightsFunc = [](double v) { return 50.0 - qAbs(v - 50.0); };
+        static const auto lightnessWeightsFunc = [](double v) {
+            return 50.0 - qAbs(v - 50.0);
+        };
         std::piecewise_linear_distribution<> lightnessDistribution;
         if (minLightness < 50.0 && 50.0 < maxLightness) {
             lightnessDistribution = std::piecewise_linear_distribution<>({minLightness, 50.0, maxLightness}, lightnessWeightsFunc);
@@ -325,10 +333,10 @@ QColor ColorScheme::colorEntry(int index, uint randomSeed) const
     return {qRound(red * 255), qRound(green * 255), qRound(blue * 255)};
 }
 
-void ColorScheme::getColorTable(QColor *table, uint randomSeed) const
+void ColorScheme::getColorTable(QColor *table, uint sessionId) const
 {
     for (int i = 0; i < TABLE_COLORS; i++) {
-        table[i] = colorEntry(i, randomSeed);
+        table[i] = colorEntry(i, sessionId);
     }
 }
 
@@ -350,11 +358,14 @@ void ColorScheme::setColorRandomization(bool randomize)
         // Set default randomization settings
         if (!hasAnyRandomizationEntries) {
             static const int ColorIndexesForRandomization[] = {
-                    ColorFgIndex,           ColorBgIndex,
-                    ColorFgIntenseIndex,    ColorBgIntenseIndex,
-                    ColorFgFaintIndex,      ColorBgFaintIndex,
+                ColorFgIndex,
+                ColorBgIndex,
+                ColorFgIntenseIndex,
+                ColorBgIntenseIndex,
+                ColorFgFaintIndex,
+                ColorBgFaintIndex,
             };
-            for (int index: ColorIndexesForRandomization) {
+            for (int index : ColorIndexesForRandomization) {
                 setRandomizationRange(index, MaxHue, MaxSaturation, 0.0);
             }
         }
@@ -408,7 +419,7 @@ bool ColorScheme::hasDarkBackground() const
 void ColorScheme::setOpacity(qreal opacity)
 {
     if (opacity < 0.0 || opacity > 1.0) {
-        qCDebug(ColorSchemeDebug)<<"ColorScheme"<<name()<<"has an invalid opacity"<<opacity<<"using 1";
+        qCDebug(ColorSchemeDebug) << "ColorScheme" << name() << "has an invalid opacity" << opacity << "using 1";
         opacity = 1.0;
     }
     _opacity = opacity;
@@ -431,19 +442,32 @@ bool ColorScheme::blur() const
 
 void ColorScheme::read(const KConfig &config)
 {
-    KConfigGroup configGroup = config.group("General");
+#ifdef DEBUG_LOADING_TIME
+    QElapsedTimer t;
+    t.start();
+#endif
+
+    KConfigGroup configGroup = config.group(QStringLiteral("General"));
 
     const QString schemeDescription = configGroup.readEntry("Description", i18nc("@item", "Un-named Color Scheme"));
 
     _description = i18n(schemeDescription.toUtf8().constData());
     setOpacity(configGroup.readEntry("Opacity", 1.0));
     _blur = configGroup.readEntry("Blur", false);
-    setWallpaper(configGroup.readEntry("Wallpaper", QString()));
+    setWallpaper(configGroup.readEntry("Wallpaper", QString()),
+                 configGroup.readEntry("FillStyle", QString::fromLatin1("Tile")),
+                 configGroup.readEntry("Anchor", QPointF(0.5, 0.5)),
+                 configGroup.readEntry("WallpaperOpacity", 1.0),
+                 configGroup.readEntry("WallpaperFlipType", QString::fromLatin1("NoFlip")));
     _colorRandomization = configGroup.readEntry(EnableColorRandomizationKey, false);
 
     for (int i = 0; i < TABLE_COLORS; i++) {
         readColorEntry(config, i);
     }
+
+#ifdef DEBUG_LOADING_TIME
+    qDebug() << name() << "loaded in" << t.elapsed() << "ms";
+#endif
 }
 
 void ColorScheme::readColorEntry(const KConfig &config, int index)
@@ -451,7 +475,7 @@ void ColorScheme::readColorEntry(const KConfig &config, int index)
     KConfigGroup configGroup = config.group(colorNameForIndex(index));
 
     if (!configGroup.hasKey("Color") && _table != nullptr) {
-        setColorTableEntry(index, _table[index%BASE_COLORS]);
+        setColorTableEntry(index, _table[index % BASE_COLORS]);
         return;
     }
 
@@ -464,18 +488,23 @@ void ColorScheme::readColorEntry(const KConfig &config, int index)
         const double value = configGroup.readEntry(key, min);
         if (min > value || value > max) {
             qCDebug(ColorSchemeDebug) << QStringLiteral(
-                    "Color scheme \"%1\": color index 2 has an invalid value: %3 = %4. "
-                    "Allowed value range: %5 - %6. Using %7.")
-                    .arg(name()).arg(index).arg(QLatin1String(key)).arg(value, 0, 'g', 1)
-                    .arg(min, 0, 'g', 1).arg(max, 0, 'g', 1).arg(min, 0, 'g', 1);
+                                             "Color scheme \"%1\": color index 2 has an invalid value: %3 = %4. "
+                                             "Allowed value range: %5 - %6. Using %7.")
+                                             .arg(name())
+                                             .arg(index)
+                                             .arg(QLatin1String(key))
+                                             .arg(value, 0, 'g', 1)
+                                             .arg(min, 0, 'g', 1)
+                                             .arg(max, 0, 'g', 1)
+                                             .arg(min, 0, 'g', 1);
             return min;
         }
         return value;
     };
 
-    double hue        = readAndCheckConfigEntry(RandomHueRangeKey,        0.0, MaxHue);
+    double hue = readAndCheckConfigEntry(RandomHueRangeKey, 0.0, MaxHue);
     double saturation = readAndCheckConfigEntry(RandomSaturationRangeKey, 0.0, MaxSaturation);
-    double lightness  = readAndCheckConfigEntry(RandomLightnessRangeKey,  0.0, MaxLightness);
+    double lightness = readAndCheckConfigEntry(RandomLightnessRangeKey, 0.0, MaxLightness);
 
     if (!qFuzzyIsNull(hue) || !qFuzzyIsNull(saturation) || !qFuzzyIsNull(lightness)) {
         setRandomizationRange(index, hue, saturation, lightness);
@@ -484,12 +513,16 @@ void ColorScheme::readColorEntry(const KConfig &config, int index)
 
 void ColorScheme::write(KConfig &config) const
 {
-    KConfigGroup configGroup = config.group("General");
+    KConfigGroup configGroup = config.group(QStringLiteral("General"));
 
     configGroup.writeEntry("Description", _description);
     configGroup.writeEntry("Opacity", _opacity);
     configGroup.writeEntry("Blur", _blur);
     configGroup.writeEntry("Wallpaper", _wallpaper->path());
+    configGroup.writeEntry("FillStyle", QMetaEnum::fromType<ColorSchemeWallpaper::FillStyle>().valueToKey(_wallpaper->style()));
+    configGroup.writeEntry("WallpaperFlipType", QMetaEnum::fromType<ColorSchemeWallpaper::FlipType>().valueToKey(_wallpaper->flipType()));
+    configGroup.writeEntry("Anchor", _wallpaper->anchor());
+    configGroup.writeEntry("WallpaperOpacity", _wallpaper->opacity());
     configGroup.writeEntry(EnableColorRandomizationKey, _colorRandomization);
 
     for (int i = 0; i < TABLE_COLORS; i++) {
@@ -515,7 +548,7 @@ void ColorScheme::writeColorEntry(KConfig &config, int index) const
         // "MaxRandomValue",
         // "MaxRandomSaturation"
     };
-    for (const auto key: obsoleteKeys) {
+    for (const auto key : obsoleteKeys) {
         if (configGroup.hasKey(key)) {
             configGroup.deleteEntry(key);
         }
@@ -526,21 +559,39 @@ void ColorScheme::writeColorEntry(KConfig &config, int index) const
     const auto checkAndMaybeSaveValue = [&](const char *key, double value) {
         const bool valueIsNull = qFuzzyCompare(value, 0.0);
         const bool keyExists = configGroup.hasKey(key);
-        const bool keyExistsAndHasDifferentValue = !qFuzzyCompare(configGroup.readEntry(key, value),
-                                                                  value);
+        const bool keyExistsAndHasDifferentValue = !qFuzzyCompare(configGroup.readEntry(key, value), value);
         if ((!valueIsNull && !keyExists) || keyExistsAndHasDifferentValue) {
             configGroup.writeEntry(key, value);
         }
     };
 
-    checkAndMaybeSaveValue(RandomHueRangeKey,        random.hue);
+    checkAndMaybeSaveValue(RandomHueRangeKey, random.hue);
     checkAndMaybeSaveValue(RandomSaturationRangeKey, random.saturation);
-    checkAndMaybeSaveValue(RandomLightnessRangeKey,  random.lightness);
+    checkAndMaybeSaveValue(RandomLightnessRangeKey, random.lightness);
 }
 
-void ColorScheme::setWallpaper(const QString &path)
+void ColorScheme::setWallpaper(const QString &path,
+                               const ColorSchemeWallpaper::FillStyle style,
+                               const QPointF &anchor,
+                               const qreal &opacity,
+                               const ColorSchemeWallpaper::FlipType flipType)
 {
-    _wallpaper = new ColorSchemeWallpaper(path);
+    _wallpaper = new ColorSchemeWallpaper(path, style, anchor, opacity, flipType);
+}
+
+void ColorScheme::setWallpaper(const QString &path, const QString &style, const QPointF &anchor, const qreal &opacity, const QString &flipType)
+{
+    ColorSchemeWallpaper::FillStyle fstyle;
+    fstyle = static_cast<ColorSchemeWallpaper::FillStyle>(std::max( // keyToValue returns -1 if key was not found, but we should default to 0
+        QMetaEnum::fromType<ColorSchemeWallpaper::FillStyle>().keyToValue(style.toStdString().c_str()),
+        0));
+
+    ColorSchemeWallpaper::FlipType ftype;
+    ftype = static_cast<ColorSchemeWallpaper::FlipType>(std::max( // keyToValue returns -1 if key was not found, but we should default to 0
+        QMetaEnum::fromType<ColorSchemeWallpaper::FlipType>().keyToValue(flipType.toStdString().c_str()),
+        0));
+
+    setWallpaper(path, fstyle, anchor, opacity, ftype);
 }
 
 ColorSchemeWallpaper::Ptr ColorScheme::wallpaper() const

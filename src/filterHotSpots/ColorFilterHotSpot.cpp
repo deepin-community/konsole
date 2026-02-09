@@ -7,12 +7,14 @@
 #include "ColorFilterHotSpot.h"
 
 #include <QApplication>
-#include <QTimer>
 #include <QBuffer>
-#include <QToolTip>
 #include <QMouseEvent>
-#include <QPixmap>
 #include <QPainter>
+#include <QPixmap>
+#include <QTimer>
+#include <QToolTip>
+
+#include <KLocalizedString>
 
 #include "KonsoleSettings.h"
 
@@ -20,8 +22,7 @@ using namespace Konsole;
 
 bool ColorFilterHotSpot::_canGenerateTooltip = false;
 
-ColorFilterHotSpot::ColorFilterHotSpot(int startLine, int startColumn, int endLine, int endColumn,
-                                       const QStringList &capturedTexts, const QColor &color)
+ColorFilterHotSpot::ColorFilterHotSpot(int startLine, int startColumn, int endLine, int endColumn, const QStringList &capturedTexts, const QColor &color)
     : RegExpFilterHotSpot(startLine, startColumn, endLine, endColumn, capturedTexts)
     , _color(color)
 {
@@ -31,10 +32,10 @@ ColorFilterHotSpot::ColorFilterHotSpot(int startLine, int startColumn, int endLi
 void ColorFilterHotSpot::mouseEnterEvent(TerminalDisplay *td, QMouseEvent *ev)
 {
     HotSpot::mouseEnterEvent(td, ev);
-    _toolPos = ev->globalPos();
+    _toolPos = ev->globalPosition().toPoint();
     _canGenerateTooltip = true;
 
-    QTimer::singleShot(100, this, [&]{
+    QTimer::singleShot(100, this, [&] {
         tooltipRequested();
     });
 }
@@ -79,8 +80,8 @@ void ColorFilterHotSpot::tooltipRequested()
     QBuffer buffer(&data);
     pix.save(&buffer, "PNG");
 
-    const auto tooltipString = QStringLiteral("<img src='data:image/png;base64, %0'>")
-        .arg(QString::fromLocal8Bit(data.toBase64()));
+    const auto tooltipString = QStringLiteral("<img src='data:image/png;base64, %0'/><p><a>%1</a>")
+                                   .arg(QString::fromLocal8Bit(data.toBase64()), i18nc("Caption of hover tooltip", "Color Preview"));
 
     QPoint tooltipPosition = QPoint(_toolPos.x(), _toolPos.y());
     QToolTip::showText(tooltipPosition, tooltipString, qApp->focusWidget());

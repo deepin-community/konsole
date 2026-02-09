@@ -7,18 +7,33 @@
 // Own
 #include "ProfileTest.h"
 
-// KDE
-#include <qtest.h>
+// Qt
+#include <QFile>
 #include <QFileInfo>
+#include <QStandardPaths>
+#include <QTemporaryFile>
+#include <QTest>
+#include <QTextStream>
+
+// KDE
 
 // Konsole
 #include "../profile/Profile.h"
 #include "../profile/ProfileGroup.h"
+#include "../profile/ProfileManager.cpp"
+#include "../profile/ProfileReader.h"
 #include "../profile/ProfileWriter.h"
+
+#include <QStandardPaths>
 
 #include <array>
 
 using namespace Konsole;
+
+void ProfileTest::initTestCase()
+{
+    QStandardPaths::setTestModeEnabled(true);
+}
 
 void ProfileTest::testProfile()
 {
@@ -99,24 +114,19 @@ void ProfileTest::testClone()
     target->clone(source, true);
 
     // check that properties from source have been cloned into target
-    QCOMPARE(source->property<bool>(Profile::AntiAliasFonts),
-             target->property<bool>(Profile::AntiAliasFonts));
-    QCOMPARE(source->property<int>(Profile::HistorySize),
-             target->property<int>(Profile::HistorySize));
+    QCOMPARE(source->property<bool>(Profile::AntiAliasFonts), target->property<bool>(Profile::AntiAliasFonts));
+    QCOMPARE(source->property<int>(Profile::HistorySize), target->property<int>(Profile::HistorySize));
 
     // check that Name and Path properties are handled specially and not cloned
-    QVERIFY(source->property<QString>(Profile::Name)
-            != target->property<QString>(Profile::Name));
-    QVERIFY(source->property<QString>(Profile::Path)
-            != target->property<QString>(Profile::Path));
+    QVERIFY(source->property<QString>(Profile::Name) != target->property<QString>(Profile::Name));
+    QVERIFY(source->property<QString>(Profile::Path) != target->property<QString>(Profile::Path));
 
     // check that Command property is not set in target because the values
     // are the same
     QVERIFY(!target->isPropertySet(Profile::Command));
     // check that ColorScheme property is cloned because the inherited values
     // from the source parent and target parent differ
-    QCOMPARE(source->property<QString>(Profile::ColorScheme),
-             target->property<QString>(Profile::ColorScheme));
+    QCOMPARE(source->property<QString>(Profile::ColorScheme), target->property<QString>(Profile::ColorScheme));
 }
 
 void ProfileTest::testProfileGroup()
@@ -179,19 +189,19 @@ void ProfileTest::testProfileGroup()
     QVERIFY(profile[0]->property<QString>(Profile::Command) != QLatin1String("fish"));
 }
 
-// Verify the correct file name is created from the untranslatedname
+// Verify the correct file name is created from the UntranslatedName
 void ProfileTest::testProfileFileNames()
 {
     Profile::Ptr profile = Profile::Ptr(new Profile);
     QFileInfo fileInfo;
-    auto writer = new ProfileWriter();
+    ProfileWriter writer;
 
     profile->setProperty(Profile::UntranslatedName, QStringLiteral("Indiana"));
-    fileInfo.setFile(writer->getPath(profile));
+    fileInfo.setFile(writer.getPath(profile));
     QCOMPARE(fileInfo.fileName(), QStringLiteral("Indiana.profile"));
 
     profile->setProperty(Profile::UntranslatedName, QStringLiteral("Old Paris"));
-    fileInfo.setFile(writer->getPath(profile));
+    fileInfo.setFile(writer.getPath(profile));
     QCOMPARE(fileInfo.fileName(), QStringLiteral("Old Paris.profile"));
 
     /* FIXME: deal w/ file systems that are case-insensitive
@@ -201,7 +211,7 @@ void ProfileTest::testProfileFileNames()
     */
     /*
     profile->setProperty(Profile::UntranslatedName, "New Profile");
-    fileInfo.setFile(writer->getPath(profile));
+    fileInfo.setFile(writer.getPath(profile));
     QCOMPARE(fileInfo.fileName(), QString("new profile.profile"));
     */
 
@@ -213,22 +223,98 @@ void ProfileTest::testProfileFileNames()
     */
     /*
     profile->setProperty(Profile::UntranslatedName, "new/profile");
-    fileInfo.setFile(writer->getPath(profile));
+    fileInfo.setFile(writer.getPath(profile));
     QCOMPARE(fileInfo.fileName(), QString("new_profile.profile"));
     */
-
-    delete writer;
 }
 
-void ProfileTest::testFallbackProfile()
+void ProfileTest::testProfileNameSorting()
+{
+    auto *manager = ProfileManager::instance();
+
+    const int origCount = manager->allProfiles().size();
+
+    Profile::Ptr profile1 = Profile::Ptr(new Profile);
+    profile1->setProperty(Profile::UntranslatedName, QStringLiteral("Indiana"));
+    manager->addProfile(profile1);
+    auto list = manager->allProfiles();
+    int counter = 1;
+    QCOMPARE(list.size(), origCount + counter++);
+    // Built-in profile always at the top
+    QCOMPARE(list.at(0)->name(), QStringLiteral("Built-in"));
+
+    QVERIFY(std::is_sorted(list.cbegin(), list.cend(), profileNameLessThan));
+
+    Profile::Ptr profile2 = Profile::Ptr(new Profile);
+    profile2->setProperty(Profile::UntranslatedName, QStringLiteral("Old Paris"));
+    manager->addProfile(profile2);
+    list = manager->allProfiles();
+    QCOMPARE(list.size(), origCount + counter++);
+    QVERIFY(std::is_sorted(list.cbegin(), list.cend(), profileNameLessThan));
+
+    Profile::Ptr profile3 = Profile::Ptr(new Profile);
+    profile3->setProperty(Profile::UntranslatedName, QStringLiteral("New Zealand"));
+    manager->addProfile(profile3);
+    list = manager->allProfiles();
+    QCOMPARE(list.size(), origCount + counter++);
+    QVERIFY(std::is_sorted(list.cbegin(), list.cend(), profileNameLessThan));
+
+    QCOMPARE(list.at(0)->name(), QStringLiteral("Built-in"));
+}
+
+void ProfileTest::testBuiltinProfile()
 {
     // create a new profile
-    Profile *fallback = new Profile();
-    fallback->useFallback();
+    Profile::Ptr builtin = Profile::Ptr(new Profile);
+    QVERIFY(!builtin->isBuiltin());
 
-    QCOMPARE(fallback->property<QString>(Profile::UntranslatedName), QStringLiteral("Default"));
-    QCOMPARE(fallback->property<QString>(Profile::Path), QStringLiteral("FALLBACK/"));
-    delete fallback;
+    builtin->useBuiltin();
+    QVERIFY(builtin->isBuiltin());
+    QCOMPARE(builtin->untranslatedName(), QStringLiteral("Built-in"));
+    QCOMPARE(builtin->path(), QStringLiteral("FALLBACK/"));
+}
+
+void ProfileTest::testLoadProfileNamedAsBuiltin()
+{
+    // Create a new profile data which is literally named "Built-in".
+    // New code should support loading such profiles created in older versions,
+    // but new profiles must not be saved with such name.
+    Profile::Ptr builtin = Profile::Ptr(new Profile);
+    builtin->useBuiltin();
+
+    auto profileName = QFINDTESTDATA(QStringLiteral("data/named-built-in.profile"));
+    QFile file(profileName);
+    QVERIFY(file.exists());
+
+    Profile::Ptr profile = Profile::Ptr(new Profile(builtin));
+
+    ProfileReader reader;
+    QString parentProfilePath;
+    QVERIFY(reader.readProfile(file.fileName(), profile, parentProfilePath));
+
+    QCOMPARE(profile->property<QString>(Profile::Icon), QStringLiteral("terminator"));
+    // It's called "Built-in", but its parent is the real built-in profile
+    QCOMPARE(profile->name(), builtin->name());
+    QCOMPARE(parentProfilePath, builtin->path());
+}
+
+void ProfileTest::testInvalidParentProfile()
+{
+    auto *manager = ProfileManager::instance();
+
+    auto profileName = QFINDTESTDATA(QStringLiteral("data/invalid-parent.profile"));
+    QFile file(profileName);
+    QVERIFY(file.exists());
+
+    auto profile = manager->loadProfile(file.fileName());
+    QVERIFY(profile);
+    QCOMPARE(profile->property<QString>(Profile::Name), QStringLiteral("TestInvalidParentProfile"));
+
+    Profile::Ptr parent = profile->parent();
+    QVERIFY(parent);
+    QCOMPARE(parent->property<QString>(Profile::Name), QStringLiteral("Built-in"));
 }
 
 QTEST_GUILESS_MAIN(ProfileTest)
+
+#include "moc_ProfileTest.cpp"

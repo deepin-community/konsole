@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <!DOCTYPE gui SYSTEM "kpartgui.dtd">
 
-<gui name="konsole" version="17">
+<gui name="konsole" version="20">
     <MenuBar>
         <Menu name="file"><text>File</text>
             <Action name="new-window"/>
@@ -20,11 +20,14 @@
             <Menu name="view-split"><text>Split View</text>
                 <Action name="split-view-left-right"/>
                 <Action name="split-view-top-bottom"/>
+                <Action name="split-view-left-right-next-tab"/>
+                <Action name="split-view-top-bottom-next-tab"/>
                 <Action name="close-active-view"/>
                 <Action name="close-other-views"/>
                 <Action name="expand-active-view"/>
                 <Action name="shrink-active-view"/>
                 <Action name="toggle-maximize-current-view"/>
+                <Action name="equal-size-view"/>
             </Menu>
             <Separator/>
             <Action name="detach-tab" />
@@ -39,6 +42,7 @@
             <DefineGroup name="session-settings"/>
             <Action name="manage-profiles"/>
             <Action name="show-menubar"/>
+            <Action name="window-colorscheme-menu"/>
             <Separator/>
             <Action name="view-full-screen"/>
             <Separator/>
@@ -57,10 +61,6 @@
         <text>Main Toolbar</text>
         <index>0</index>
         <Action name="new-tab"/>
-        <Action name="split-view-left-right"/>
-        <Action name="split-view-top-bottom"/>
-        <Action name="load-terminals-layout-2x2"/>
-        <Action name="load-terminals-layout-2x1"/>
-        <Action name="load-terminals-layout-1x2"/>
+        <Action name="split-view"/>
     </ToolBar>
 </gui>

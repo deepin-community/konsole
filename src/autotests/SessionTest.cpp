@@ -7,11 +7,11 @@
 // Own
 #include "SessionTest.h"
 
-#include "qtest.h"
+#include <QTest>
 
 // Konsole
-#include "../session/Session.h"
 #include "../Emulation.h"
+#include "../session/Session.h"
 
 using namespace Konsole;
 
@@ -43,3 +43,5 @@ void SessionTest::testEmulation()
 }
 
 QTEST_MAIN(SessionTest)
+
+#include "moc_SessionTest.cpp"

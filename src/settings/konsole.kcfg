@@ -5,11 +5,6 @@
       http://www.kde.org/standards/kcfg/1.0/kcfg.xsd" >
   <kcfgfile name="konsolerc" />
   <group name="KonsoleWindow">
-    <entry name="ShowMenuBarByDefault" type="Bool">
-      <label>Show menubar by default</label>
-      <tooltip>Show menubar by default in each Konsole window</tooltip>
-      <default>true</default>
-    </entry>
     <entry name="RemoveWindowTitleBarAndFrame" type="Bool">
       <label>Remove window titlebar and frame</label>
       <default>false</default>
@@ -28,12 +23,7 @@
       <tooltip>Allow users to access top menu through Alt+Key combination</tooltip>
       <default>false</default>
     </entry>
-    <entry name="ShowTerminalSizeHint" type="Bool">
-      <label>Show hint for terminal size after resizing</label>
-      <tooltip>Show terminal size in columns and lines in the center of window after resizing</tooltip>
-      <default>true</default>
-    </entry>
-    <entry name="SaveGeometryOnExit" type="Bool">
+    <entry name="RememberWindowSize" type="Bool">
       <label>Use current window size on next startup</label>
       <tooltip>The window size will be saved upon exiting Konsole</tooltip>
       <default>true</default>
@@ -45,6 +35,9 @@
     </entry>
   </group>
   <group name="ThumbnailsSettings">
+     <entry name="EnableThumbnails" type="Bool">
+        <default>true</default>
+      </entry>
       <entry name="ThumbnailSize" type="Int">
         <label>Thumbnail Width</label>
         <tooltip>Sets the width of the thumbnail</tooltip>
@@ -86,6 +79,21 @@
       <tooltip>Sets whether search should start from the bottom</tooltip>
       <default>true</default>
     </entry>
+    <entry name="SearchNoWrap" type="Bool">
+      <label>Search stops instead of wrapping</label>
+      <tooltip>Sets whether search should stop instead of wrapping</tooltip>
+      <default>false</default>
+    </entry>
+  </group>
+  <group name="MemorySettings">
+    <entry name="EnableMemoryMonitoring" type="Bool">
+      <label>Control whether child cgroups are created for individual tabs</label>
+      <default>false</default>
+    </entry>
+    <entry name="MemoryLimitValue" type="Int">
+      <label>Determines the memory consumption level above which throttling will start</label>
+      <default>192</default>
+    </entry>
   </group>
   <group name="SplitView">
     <entry name="SplitViewVisibility" type="Enum">
@@ -122,8 +130,10 @@
       <choices>
         <choice name="Top" />
         <choice name="Bottom" />
+        <choice name="Left" />
+        <choice name="Right" />
       </choices>
-      <default>Bottom</default>
+      <default>Top</default>
     </entry>
     <entry name="TabBarStyleSheet" type="String">
       <label>Control the visual style of the tab bar</label>
@@ -144,6 +154,14 @@
     <entry name="NewTabButton" type="Bool">
       <label>Control the visibility of 'New Tab' button on the tab bar</label>
       <default>false</default>
+    </entry>
+    <entry name="SearchTabsButton" type="Enum">
+      <label>Control the visibility of 'Search Tabs' button on the tab bar</label>
+      <choices>
+        <choice name="ShowSearchTabsButton" />
+        <choice name="HideSearchTabsButton" />
+      </choices>
+      <default>ShowSearchTabsButton</default>
     </entry>
     <entry name="CloseTabButton" type="Enum">
       <label>Control where the "Close tab" button will be displayed</label>

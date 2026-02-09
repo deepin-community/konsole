@@ -6,38 +6,20 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>400</width>
+    <width>477</width>
     <height>400</height>
    </rect>
   </property>
   <layout class="QVBoxLayout" name="verticalLayout">
-   <property name="spacing">
-    <number>0</number>
-   </property>
-   <property name="leftMargin">
-    <number>0</number>
-   </property>
-   <property name="topMargin">
-    <number>0</number>
-   </property>
-   <property name="rightMargin">
-    <number>0</number>
-   </property>
-   <property name="bottomMargin">
-    <number>0</number>
-   </property>
    <item>
     <layout class="QGridLayout">
-     <property name="spacing">
-      <number>6</number>
-     </property>
-     <item row="0" column="0" alignment="Qt::AlignRight">
+     <item row="0" column="0" alignment="Qt::AlignmentFlag::AlignRight">
       <widget class="QLabel" name="urlHintsLabel">
        <property name="text">
         <string>Key combination to show URL hints:</string>
        </property>
        <property name="alignment">
-        <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+        <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignTrailing|Qt::AlignmentFlag::AlignVCenter</set>
        </property>
       </widget>
      </item>
@@ -72,7 +54,7 @@
             <bool>true</bool>
            </property>
            <property name="toolButtonStyle">
-            <enum>Qt::ToolButtonFollowStyle</enum>
+            <enum>Qt::ToolButtonStyle::ToolButtonFollowStyle</enum>
            </property>
           </widget>
          </item>
@@ -91,7 +73,7 @@
             <bool>true</bool>
            </property>
            <property name="toolButtonStyle">
-            <enum>Qt::ToolButtonFollowStyle</enum>
+            <enum>Qt::ToolButtonStyle::ToolButtonFollowStyle</enum>
            </property>
           </widget>
          </item>
@@ -110,7 +92,7 @@
             <bool>true</bool>
            </property>
            <property name="toolButtonStyle">
-            <enum>Qt::ToolButtonFollowStyle</enum>
+            <enum>Qt::ToolButtonStyle::ToolButtonFollowStyle</enum>
            </property>
           </widget>
          </item>
@@ -129,7 +111,7 @@
             <bool>true</bool>
            </property>
            <property name="toolButtonStyle">
-            <enum>Qt::ToolButtonFollowStyle</enum>
+            <enum>Qt::ToolButtonStyle::ToolButtonFollowStyle</enum>
            </property>
           </widget>
          </item>
@@ -138,7 +120,7 @@
        <item>
         <spacer>
          <property name="orientation">
-          <enum>Qt::Horizontal</enum>
+          <enum>Qt::Orientation::Horizontal</enum>
          </property>
          <property name="sizeHint" stdset="0">
           <size>
@@ -153,10 +135,10 @@
      <item row="1" column="1">
       <spacer>
        <property name="orientation">
-        <enum>Qt::Vertical</enum>
+        <enum>Qt::Orientation::Vertical</enum>
        </property>
        <property name="sizeType">
-        <enum>QSizePolicy::Fixed</enum>
+        <enum>QSizePolicy::Policy::Fixed</enum>
        </property>
        <property name="sizeHint" stdset="0">
         <size>
@@ -166,13 +148,13 @@
        </property>
       </spacer>
      </item>
-     <item row="2" column="0" alignment="Qt::AlignRight">
+     <item row="2" column="0" alignment="Qt::AlignmentFlag::AlignRight">
       <widget class="QLabel" name="label">
        <property name="text">
         <string comment="Items that do not fit in other categories">Miscellaneous:</string>
        </property>
        <property name="alignment">
-        <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+        <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignTrailing|Qt::AlignmentFlag::AlignVCenter</set>
        </property>
       </widget>
      </item>
@@ -218,29 +200,13 @@
        </property>
       </widget>
      </item>
-     <item row="5" column="1">
-      <widget class="QCheckBox" name="enableBidiRenderingButton">
-       <property name="sizePolicy">
-        <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-         <horstretch>0</horstretch>
-         <verstretch>0</verstretch>
-        </sizepolicy>
-       </property>
-       <property name="toolTip">
-        <string>Enable Bi-Directional display on terminals (valid for Arabic, Farsi or Hebrew only)</string>
-       </property>
-       <property name="text">
-        <string>Bi-Directional text rendering</string>
-       </property>
-      </widget>
-     </item>
      <item row="6" column="1">
       <spacer>
        <property name="orientation">
-        <enum>Qt::Vertical</enum>
+        <enum>Qt::Orientation::Vertical</enum>
        </property>
        <property name="sizeType">
-        <enum>QSizePolicy::Fixed</enum>
+        <enum>QSizePolicy::Policy::Fixed</enum>
        </property>
        <property name="sizeHint" stdset="0">
         <size>
@@ -250,13 +216,13 @@
        </property>
       </spacer>
      </item>
-     <item row="7" column="0" alignment="Qt::AlignRight">
+     <item row="7" column="0" alignment="Qt::AlignmentFlag::AlignRight">
       <widget class="QLabel" name="label_14">
        <property name="text">
-        <string>Default character encoding:</string>
+        <string>&amp;Default character encoding:</string>
        </property>
        <property name="alignment">
-        <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+        <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignTrailing|Qt::AlignmentFlag::AlignVCenter</set>
        </property>
        <property name="buddy">
         <cstring>selectEncodingButton</cstring>
@@ -266,22 +232,81 @@
      <item row="7" column="1">
       <widget class="QPushButton" name="selectEncodingButton">
        <property name="text">
-        <string comment="KDE::DoNotExtract">DEFAULTENCODING</string>
+        <string notr="true">DEFAULTENCODING</string>
        </property>
       </widget>
      </item>
-     <item row="8" column="0" alignment="Qt::AlignRight">
+     <item row="8" column="0" alignment="Qt::AlignmentFlag::AlignRight">
       <widget class="QLabel" name="peekPrimaryLabel">
        <property name="text">
         <string>Shortcut for peeking the primary screen:</string>
        </property>
        <property name="alignment">
-        <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+        <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignTrailing|Qt::AlignmentFlag::AlignVCenter</set>
        </property>
       </widget>
      </item>
-     <item row="8" column="1" alignment="Qt::AlignRight">
-      <widget class="QKeySequenceEdit" name="peekPrimaryWidget">
+     <item row="8" column="1" alignment="Qt::AlignmentFlag::AlignRight">
+      <widget class="QKeySequenceEdit" name="peekPrimaryWidget"/>
+     </item>
+     <item row="9" column="0" alignment="Qt::AlignmentFlag::AlignRight">
+      <widget class="QLabel" name="autoSaveIntervalLabel">
+       <property name="text">
+        <string>Set interval between autosaves:</string>
+       </property>
+      </widget>
+     </item>
+     <item row="9" column="1" alignment="Qt::AlignmentFlag::AlignRight">
+      <widget class="QSpinBox" name="autoSaveIntervalWidget">
+       <property name="suffix">
+        <string> ms</string>
+       </property>
+       <property name="minimum">
+        <number>0</number>
+       </property>
+       <property name="maximum">
+        <number>3600000</number>
+       </property>
+      </widget>
+     </item>
+     <item row="10" column="0">
+      <widget class="QLabel" name="label_linenums">
+       <property name="text">
+        <string>Line Numbers:</string>
+       </property>
+       <property name="alignment">
+        <set>Qt::AlignmentFlag::AlignRight|Qt::AlignmentFlag::AlignTrailing|Qt::AlignmentFlag::AlignVCenter</set>
+       </property>
+      </widget>
+     </item>
+     <item row="10" column="1">
+      <widget class="QRadioButton" name="lineNumsNever">
+       <property name="text">
+        <string comment="Never">&amp;Never</string>
+       </property>
+       <attribute name="buttonGroup">
+        <string notr="true">lineNums</string>
+       </attribute>
+      </widget>
+     </item>
+     <item row="11" column="1">
+      <widget class="QRadioButton" name="lineNumsURL">
+       <property name="text">
+        <string comment="When showing URL hints">When &amp;URL hints show</string>
+       </property>
+       <attribute name="buttonGroup">
+        <string notr="true">lineNums</string>
+       </attribute>
+      </widget>
+     </item>
+     <item row="12" column="1">
+      <widget class="QRadioButton" name="lineNumsAlways">
+       <property name="text">
+        <string comment="Always">A&amp;lways</string>
+       </property>
+       <attribute name="buttonGroup">
+        <string notr="true">lineNums</string>
+       </attribute>
       </widget>
      </item>
     </layout>
@@ -289,7 +314,7 @@
    <item>
     <spacer>
      <property name="orientation">
-      <enum>Qt::Vertical</enum>
+      <enum>Qt::Orientation::Vertical</enum>
      </property>
      <property name="sizeHint" stdset="0">
       <size>
@@ -309,4 +334,7 @@
  </tabstops>
  <resources/>
  <connections/>
+ <buttongroups>
+  <buttongroup name="lineNums"/>
+ </buttongroups>
 </ui>

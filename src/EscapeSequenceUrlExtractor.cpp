@@ -6,22 +6,18 @@
 */
 
 #include "EscapeSequenceUrlExtractor.h"
+#include "Screen.h"
 
 #include <QUrl>
 
-namespace Konsole {
-EscapeSequenceUrlExtractor::EscapeSequenceUrlExtractor()
-= default;
+namespace Konsole
+{
+EscapeSequenceUrlExtractor::EscapeSequenceUrlExtractor() = default;
 
-void Konsole::EscapeSequenceUrlExtractor::setScreen(Konsole::Screen* screen)
+void Konsole::EscapeSequenceUrlExtractor::setScreen(Konsole::Screen *screen)
 {
     _screen = screen;
     clear();
-}
-
-bool EscapeSequenceUrlExtractor::reading() const
-{
-    return _reading;
 }
 
 void EscapeSequenceUrlExtractor::beginUrlInput()
@@ -29,22 +25,18 @@ void EscapeSequenceUrlExtractor::beginUrlInput()
     _reading = true;
 }
 
-void EscapeSequenceUrlExtractor::appendUrlText(QChar c)
+void EscapeSequenceUrlExtractor::appendUrlText_impl(uint c)
 {
-    if (!reading()) {
-        return;
-    }
-
     if (_currentUrl.text.isEmpty()) {
         // We need to  on getCursorX because we want the position of the
         // last printed character, not the cursor.
         const int realCcolumn = _screen->getCursorY() + _screen->getHistLines();
         _currentUrl.begin = Coordinate{realCcolumn, _screen->getCursorX() - 1};
     }
-    _currentUrl.text += c;
+    _currentUrl.text += QString::fromUcs4(&c, 1);
 }
 
-void EscapeSequenceUrlExtractor::setUrl(const QString& url)
+void EscapeSequenceUrlExtractor::setUrl(const QString &url)
 {
     if (_allowedUriSchemas.contains(QUrl(url).scheme() + QLatin1String("://"))) {
         _currentUrl.url = url;
@@ -78,7 +70,7 @@ void EscapeSequenceUrlExtractor::clear()
     _history.clear();
 }
 
-void EscapeSequenceUrlExtractor::setAllowedLinkSchema(const QStringList& schema)
+void EscapeSequenceUrlExtractor::setAllowedLinkSchema(const QStringList &schema)
 {
     _allowedUriSchemas = schema;
 }
@@ -88,14 +80,14 @@ void EscapeSequenceUrlExtractor::historyLinesRemoved(int lines)
     for (auto &url : _history) {
         url.begin.row -= lines;
         url.end.row -= lines;
-   }
-    _history.erase(
-        std::remove_if(std::begin(_history), std::end(_history), [](const ExtractedUrl& url) {
-            const bool toRemove = url.begin.row < 0;
-            return toRemove;
-
-        }),
-        std::end(_history));
+    }
+    _history.erase(std::remove_if(std::begin(_history),
+                                  std::end(_history),
+                                  [](const ExtractedUrl &url) {
+                                      const bool toRemove = url.begin.row < 0;
+                                      return toRemove;
+                                  }),
+                   std::end(_history));
 }
 
 QVector<ExtractedUrl> EscapeSequenceUrlExtractor::history() const
@@ -118,3 +110,5 @@ void Konsole::EscapeSequenceUrlExtractor::toggleUrlInput()
 }
 
 }
+
+#include "moc_EscapeSequenceUrlExtractor.cpp"

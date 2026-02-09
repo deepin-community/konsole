@@ -7,32 +7,25 @@
 
 #include "UrlFilterHotspot.h"
 
-#include <KIO/JobUiDelegate>
-#include <KIO/OpenUrlJob>
-
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
-#include <QRegularExpression>
 
-#include <QIcon>
+#include <KIO/OpenUrlJob>
 #include <KLocalizedString>
-#include <QMouseEvent>
+#include <QIcon>
 
 #include "UrlFilter.h"
 #include "terminalDisplay/TerminalDisplay.h"
-//regexp matches:
+// regexp matches:
 // full url:
-
-
 
 using namespace Konsole;
 
 UrlFilterHotSpot::~UrlFilterHotSpot() = default;
 
-UrlFilterHotSpot::UrlFilterHotSpot(int startLine, int startColumn, int endLine, int endColumn,
-                            const QStringList &capturedTexts) :
-    RegExpFilterHotSpot(startLine, startColumn, endLine, endColumn, capturedTexts)
+UrlFilterHotSpot::UrlFilterHotSpot(int startLine, int startColumn, int endLine, int endColumn, const QStringList &capturedTexts)
+    : RegExpFilterHotSpot(startLine, startColumn, endLine, endColumn, capturedTexts)
 {
     const UrlType kind = urlType();
     if (kind == Email) {
@@ -81,7 +74,6 @@ void UrlFilterHotSpot::activate(QObject *object)
         }
 
         auto *job = new KIO::OpenUrlJob(QUrl(url));
-        job->setUiDelegate(new KIO::JobUiDelegate(KJobUiDelegate::AutoHandlingEnabled, QApplication::activeWindow()));
         job->start();
     }
 }
@@ -112,8 +104,12 @@ QList<QAction *> UrlFilterHotSpot::actions()
     openAction->setObjectName(QStringLiteral("open-action"));
     copyAction->setObjectName(QStringLiteral("copy-action"));
 
-    QObject::connect(openAction, &QAction::triggered, this, [this, openAction]{ activate(openAction); });
-    QObject::connect(copyAction, &QAction::triggered, this, [this, copyAction]{ activate(copyAction); });
+    QObject::connect(openAction, &QAction::triggered, this, [this, openAction] {
+        activate(openAction);
+    });
+    QObject::connect(copyAction, &QAction::triggered, this, [this, copyAction] {
+        activate(copyAction);
+    });
 
     return {openAction, copyAction};
 }

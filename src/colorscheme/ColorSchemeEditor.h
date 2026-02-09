@@ -13,15 +13,15 @@
 // KDE
 #include <QDialog>
 
-#include "konsolecolorscheme_export.h"
-
 class QTableWidgetItem;
 
-namespace Ui {
+namespace Ui
+{
 class ColorSchemeEditor;
 }
 
-namespace Konsole {
+namespace Konsole
+{
 class ColorScheme;
 
 /**
@@ -36,24 +36,24 @@ class ColorScheme;
  *
  * When changes are made the colorsChanged() signal is emitted.
  */
-class KONSOLECOLORSCHEME_EXPORT ColorSchemeEditor : public QDialog
+class ColorSchemeEditor : public QDialog
 {
     Q_OBJECT
 
 public:
     /** Constructs a new color scheme editor with the specified parent. */
-    explicit ColorSchemeEditor(QWidget *parent = nullptr);
+    explicit ColorSchemeEditor(bool supportsTransparentWindows, QWidget *parent = nullptr);
     ~ColorSchemeEditor() override;
 
     /** Initializes the dialog with the properties of the specified color scheme. */
-    void setup(const ColorScheme *scheme, bool isNewScheme);
+    void setup(const std::shared_ptr<const ColorScheme> &scheme, bool isNewScheme);
     /** Returns the modified color scheme. */
     ColorScheme &colorScheme() const;
     bool isNewScheme() const;
 
 Q_SIGNALS:
     /** Emitted when the colors in the color scheme change. */
-    void colorsChanged(ColorScheme *scheme);
+    void colorsChanged(std::shared_ptr<ColorScheme> scheme);
     /** Used to send back colorscheme changes into the profile edited */
     void colorSchemeSaveRequested(const ColorScheme &scheme, bool isNewScheme);
 
@@ -66,7 +66,12 @@ private Q_SLOTS:
     void setBlur(bool blur);
     void setRandomizedBackgroundColor(bool randomized);
     void editColorItem(QTableWidgetItem *item);
+    void setWallpaperOpacity(int percent);
     void wallpaperPathChanged(const QString &path);
+    void scalingTypeChanged(int styleIndex);
+    void flipTypeChanged(int flipTypeIndex);
+    void horizontalAnchorChanged(int pos);
+    void verticalAnchorChanged(int pos);
     void selectWallpaper();
     /** Triggered by apply/ok buttons */
     void saveColorScheme();
@@ -74,11 +79,12 @@ private Q_SLOTS:
 private:
     Q_DISABLE_COPY(ColorSchemeEditor)
 
-    void setupColorTable(const ColorScheme *table);
+    void setupColorTable(const std::shared_ptr<ColorScheme> &table);
+    void enableWallpaperSettings(bool enable);
 
     bool _isNewScheme;
     Ui::ColorSchemeEditor *_ui;
-    ColorScheme *_colors;
+    std::shared_ptr<ColorScheme> _colors;
 };
 }
 

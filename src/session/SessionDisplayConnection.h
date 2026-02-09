@@ -8,23 +8,22 @@
 #define SESSIONDISPLAYCONNECTION_H
 
 // Qt
+#include <QObject>
 #include <QPointer>
 
-// Konsole
-#include "konsolesession_export.h"
+#include "konsoleprivate_export.h"
 
 namespace Konsole
 {
-
 class Session;
 class TerminalDisplay;
 
-class KONSOLESESSION_EXPORT SessionDisplayConnection : public QObject
+class KONSOLEPRIVATE_EXPORT SessionDisplayConnection : public QObject
 {
     Q_OBJECT
 public:
     SessionDisplayConnection(Session *session, TerminalDisplay *view, QObject *parent = nullptr);
-    ~SessionDisplayConnection() = default;
+    ~SessionDisplayConnection() override = default;
 
     QPointer<Session> session();
     QPointer<TerminalDisplay> view();

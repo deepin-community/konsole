@@ -9,17 +9,18 @@
 
 // Qt
 #include <QApplication>
-#include <QHashIterator>
-#include <QFileInfo>
-#include <QDir>
 #include <QCommandLineParser>
-#include <QMenuBar>
+#include <QDir>
+#include <QFileInfo>
+#include <QHash>
 #include <QStandardPaths>
 #include <QTimer>
 
 // KDE
 #include <KActionCollection>
+#if HAVE_DBUS
 #include <KGlobalAccel>
+#endif
 #include <KLocalizedString>
 
 // Konsole
@@ -28,99 +29,61 @@
 #include "ShellCommand.h"
 #include "ViewManager.h"
 #include "WindowSystemInfo.h"
-#include "profile/ProfileManager.h"
 #include "profile/ProfileCommandParser.h"
+#include "profile/ProfileManager.h"
 #include "session/Session.h"
 #include "session/SessionManager.h"
-#include "terminalDisplay/TerminalDisplay.h"
 #include "widgets/ViewContainer.h"
 
 #include "pluginsystem/IKonsolePlugin.h"
 
 using namespace Konsole;
 
-Application::Application(QSharedPointer<QCommandLineParser> parser,
-                         const QStringList &customCommand) :
-    _backgroundInstance(nullptr),
-    m_parser(parser),
-    m_customCommand(customCommand)
+Application::Application(QSharedPointer<QCommandLineParser> parser, const QStringList &customCommand)
+    : _backgroundInstance(nullptr)
+    , m_parser(parser)
+    , m_customCommand(customCommand)
 {
     m_pluginManager.loadAllPlugins();
 }
 
 void Application::populateCommandLineParser(QCommandLineParser *parser)
 {
-    const auto options = QVector<QCommandLineOption> {
-        { { QStringLiteral("profile") },
-            i18nc("@info:shell", "Name of profile to use for new Konsole instance"),
-            QStringLiteral("name")
-        },
-        { { QStringLiteral("layout") },
-            i18nc("@info:shell", "json layoutfile to be loaded to use for new Konsole instance"),
-            QStringLiteral("file")
-        },
-         { { QStringLiteral("fallback-profile") },
-            i18nc("@info:shell", "Use the internal FALLBACK profile")
-        },
-        { { QStringLiteral("workdir") },
-            i18nc("@info:shell", "Set the initial working directory of the new tab or window to 'dir'"),
-            QStringLiteral("dir")
-        },
-        { { QStringLiteral("hold"), QStringLiteral("noclose") },
-           i18nc("@info:shell", "Do not close the initial session automatically when it ends.")
-        },
-        {  {QStringLiteral("new-tab") },
-            i18nc("@info:shell", "Create a new tab in an existing window rather than creating a new window")
-        },
-        { { QStringLiteral("tabs-from-file") },
-            i18nc("@info:shell","Create tabs as specified in given tabs configuration"" file"),
-            QStringLiteral("file")
-        },
-        { { QStringLiteral("background-mode") },
-            i18nc("@info:shell", "Start Konsole in the background and bring to the front when Ctrl+Shift+F12 (by default) is pressed")
-        },
-        { { QStringLiteral("separate"), QStringLiteral("nofork") },
-            i18nc("@info:shell", "Run in a separate process")
-        },
-        { { QStringLiteral("show-menubar") },
-            i18nc("@info:shell", "Show the menubar, overriding the default setting")
-        },
-        { { QStringLiteral("hide-menubar") },
-            i18nc("@info:shell", "Hide the menubar, overriding the default setting")
-        },
-        { { QStringLiteral("show-tabbar") },
-            i18nc("@info:shell", "Show the tabbar, overriding the default setting")
-        },
-        { { QStringLiteral("hide-tabbar") },
-            i18nc("@info:shell", "Hide the tabbar, overriding the default setting")
-        },
-        { { QStringLiteral("fullscreen") },
-            i18nc("@info:shell", "Start Konsole in fullscreen mode")
-        },
-        { { QStringLiteral("notransparency") },
-            i18nc("@info:shell", "Disable transparent backgrounds, even if the system supports them.")
-        },
-        { { QStringLiteral("list-profiles") },
-            i18nc("@info:shell", "List the available profiles")
-        },
-        { { QStringLiteral("list-profile-properties") },
-            i18nc("@info:shell", "List all the profile properties names and their type (for use with -p)")
-        },
-        { { QStringLiteral("p") },
-            i18nc("@info:shell", "Change the value of a profile property."),
-            QStringLiteral("property=value")
-        },
-        { { QStringLiteral("e") },
-            i18nc("@info:shell", "Command to execute. This option will catch all following arguments, so use it as the last option."),
-            QStringLiteral("cmd")
-        }
+    const auto options = QVector<QCommandLineOption>{
+        {{QStringLiteral("profile")}, i18nc("@info:shell", "Name of profile to use for new Konsole instance"), QStringLiteral("name")},
+        {{QStringLiteral("layout")}, i18nc("@info:shell", "json layoutfile to be loaded to use for new Konsole instance"), QStringLiteral("file")},
+        {{QStringLiteral("builtin-profile")}, i18nc("@info:shell", "Use the built-in profile instead of the default profile")},
+        {{QStringLiteral("workdir")}, i18nc("@info:shell", "Set the initial working directory of the new tab or window to 'dir'"), QStringLiteral("dir")},
+        {{QStringLiteral("hold"), QStringLiteral("noclose")}, i18nc("@info:shell", "Do not close the initial session automatically when it ends.")},
+        // BR: 373440
+        {{QStringLiteral("new-tab")},
+         i18nc("@info:shell",
+               "Create a new tab in an existing window rather than creating a new window ('Run all Konsole windows in a single process' must be enabled)")},
+        {{QStringLiteral("tabs-from-file")}, i18nc("@info:shell", "Create tabs as specified in given tabs configuration file"), QStringLiteral("file")},
+        {{QStringLiteral("background-mode")},
+         i18nc("@info:shell", "Start Konsole in the background and bring to the front when Ctrl+Shift+F12 (by default) is pressed")},
+        {{QStringLiteral("separate"), QStringLiteral("nofork")}, i18nc("@info:shell", "Run in a separate process")},
+        {{QStringLiteral("show-menubar")}, i18nc("@info:shell", "Show the menubar, overriding the default setting")},
+        {{QStringLiteral("hide-menubar")}, i18nc("@info:shell", "Hide the menubar, overriding the default setting")},
+        {{QStringLiteral("show-tabbar")}, i18nc("@info:shell", "Show the tabbar, overriding the default setting")},
+        {{QStringLiteral("hide-tabbar")}, i18nc("@info:shell", "Hide the tabbar, overriding the default setting")},
+        {{QStringLiteral("fullscreen")}, i18nc("@info:shell", "Start Konsole in fullscreen mode")},
+        {{QStringLiteral("notransparency")}, i18nc("@info:shell", "Disable transparent backgrounds, even if the system supports them.")},
+        {{QStringLiteral("list-profiles")}, i18nc("@info:shell", "List the available profiles")},
+        {{QStringLiteral("list-profile-properties")}, i18nc("@info:shell", "List all the profile properties names and their type (for use with -p)")},
+        {{QStringLiteral("p")}, i18nc("@info:shell", "Change the value of a profile property."), QStringLiteral("property=value")},
+        {{QStringLiteral("e")},
+         i18nc("@info:shell", "Command to execute. This option will catch all following arguments, so use it as the last option."),
+         QStringLiteral("cmd")},
+        {{QStringLiteral("force-reuse")},
+         i18nc("@info:shell", "Force re-using the existing instance even if it breaks functionality, e. g. --new-tab. Mostly for debugging.")},
     };
+
     for (const auto &option : options) {
         parser->addOption(option);
     }
 
-    parser->addPositionalArgument(QStringLiteral("[args]"),
-                                  i18nc("@info:shell", "Arguments passed to command"));
+    parser->addPositionalArgument(QStringLiteral("[args]"), i18nc("@info:shell", "Arguments passed to command"));
 
     // Add a no-op compatibility option to make Konsole compatible with
     // Debian's policy on X terminal emulators.
@@ -129,9 +92,9 @@ void Application::populateCommandLineParser(QCommandLineParser *parser)
     // the title and overriding whatever is set elsewhere.
     // https://bugs.debian.org/cgi-bin/bugreport.cgi?bug=532029
     // https://www.debian.org/doc/debian-policy/ch-customized-programs.html#s11.8.3
-    auto titleOption = QCommandLineOption({ QStringLiteral("T") },
-                                          QStringLiteral("Debian policy compatibility, not used"),
-                                          QStringLiteral("value"));
+    // --title is used by the VirtualBox Guest Additions installer
+    auto titleOption =
+        QCommandLineOption({QStringLiteral("T"), QStringLiteral("title")}, QStringLiteral("Debian policy compatibility, not used"), QStringLiteral("value"));
     titleOption.setFlags(QCommandLineOption::HiddenFromHelp);
     parser->addOption(titleOption);
 }
@@ -155,7 +118,6 @@ QStringList Application::getCustomCommand(QStringList &args)
 Application::~Application()
 {
     SessionManager::instance()->closeAllSessions();
-    ProfileManager::instance()->saveSettings();
 }
 
 MainWindow *Application::newMainWindow()
@@ -164,22 +126,16 @@ MainWindow *Application::newMainWindow()
 
     auto window = new MainWindow();
 
-    connect(window, &Konsole::MainWindow::newWindowRequest, this,
-            &Konsole::Application::createWindow);
-    connect(window, &Konsole::MainWindow::terminalsDetached, this, &Konsole::Application::detachTerminals);
+    connect(window, &Konsole::MainWindow::newWindowRequest, this, &Konsole::Application::createWindow);
 
-    if (!m_pluginManager.plugins().empty()) {
-        m_pluginManager.registerMainWindow(window);
-    } else {
-        const QList<QAction *> allActions = window->menuBar()->actions();
-        auto it = std::find_if(allActions.cbegin(), allActions.cend(), [](QAction *action) {
-            return action->objectName() == QLatin1String("plugins");
-        });
+    connect(window,
+            &Konsole::MainWindow::terminalsDetached,
+            this,
+            [this, window](ViewSplitter *splitter, const QHash<TerminalDisplay *, Session *> &sessionsMap) {
+                detachTerminals(window, splitter, sessionsMap);
+            });
 
-        if (it != allActions.cend()) {
-            (*it)->setVisible(false);
-        }
-    }
+    m_pluginManager.registerMainWindow(window);
 
     return window;
 }
@@ -191,14 +147,13 @@ void Application::createWindow(const Profile::Ptr &profile, const QString &direc
     window->show();
 }
 
-void Application::detachTerminals(ViewSplitter *splitter,const QHash<TerminalDisplay*, Session*>& sessionsMap)
+void Application::detachTerminals(MainWindow *currentWindow, ViewSplitter *splitter, const QHash<TerminalDisplay *, Session *> &sessionsMap)
 {
-    auto *currentWindow = qobject_cast<MainWindow*>(sender());
     MainWindow *window = newMainWindow();
     ViewManager *manager = window->viewManager();
 
     const QList<TerminalDisplay *> displays = splitter->findChildren<TerminalDisplay *>();
-    for (TerminalDisplay* terminal : displays) {
+    for (TerminalDisplay *terminal : displays) {
         manager->attachView(terminal, sessionsMap[terminal]);
     }
     manager->activeContainer()->addSplitter(splitter);
@@ -245,13 +200,17 @@ int Application::newInstance()
     } else {
         Session *session = window->createSession(newProfile, QString());
 
+        const QString workingDir = m_parser->value(QStringLiteral("workdir"));
+        if (!workingDir.isEmpty()) {
+            session->setInitialWorkingDirectory(workingDir);
+        }
+
         if (m_parser->isSet(QStringLiteral("noclose"))) {
             session->setAutoClose(false);
         }
     }
 
-
-        // if the background-mode argument is supplied, start the background
+    // if the background-mode argument is supplied, start the background
     // session ( or bring to the front if it already exists )
     if (m_parser->isSet(QStringLiteral("background-mode"))) {
         startBackgroundMode(window);
@@ -307,8 +266,7 @@ bool Application::processTabsFromFileArgs(MainWindow *window)
     const QString tabsFileName(m_parser->value(QStringLiteral("tabs-from-file")));
     QFile tabsFile(tabsFileName);
     if (!tabsFile.open(QFile::ReadOnly)) {
-        qWarning() << "ERROR: Cannot open tabs file "
-                   << tabsFileName.toLocal8Bit().data();
+        qWarning() << "ERROR: Cannot open tabs file " << tabsFileName.toLocal8Bit().data();
         return false;
     }
 
@@ -328,8 +286,7 @@ bool Application::processTabsFromFileArgs(MainWindow *window)
             lineTokens[key] = value;
         }
         // should contain at least one of 'command' and 'profile'
-        if (lineTokens.contains(QStringLiteral("command"))
-            || lineTokens.contains(QStringLiteral("profile"))) {
+        if (lineTokens.contains(QStringLiteral("command")) || lineTokens.contains(QStringLiteral("profile"))) {
             createTabFromArgs(window, lineTokens);
             sessions++;
         } else {
@@ -339,8 +296,7 @@ bool Application::processTabsFromFileArgs(MainWindow *window)
     tabsFile.close();
 
     if (sessions < 1) {
-        qWarning() << "No valid lines found in "
-                   << tabsFileName.toLocal8Bit().data();
+        qWarning() << "No valid lines found in " << tabsFileName.toLocal8Bit().data();
         return false;
     }
 
@@ -352,7 +308,6 @@ void Application::createTabFromArgs(MainWindow *window, const QHash<QString, QSt
     const QString &title = tokens[QStringLiteral("title")];
     const QString &command = tokens[QStringLiteral("command")];
     const QString &profile = tokens[QStringLiteral("profile")];
-    const QString &workdir = tokens[QStringLiteral("workdir")];
     const QColor &color = tokens[QStringLiteral("tabcolor")];
 
     Profile::Ptr baseProfile;
@@ -389,19 +344,17 @@ void Application::createTabFromArgs(MainWindow *window, const QHash<QString, QSt
         shouldUseNewProfile = true;
     }
 
-    if (m_parser->isSet(QStringLiteral("workdir"))) {
-        newProfile->setProperty(Profile::Directory, m_parser->value(QStringLiteral("workdir")));
-        shouldUseNewProfile = true;
-    }
-
-    if (!workdir.isEmpty()) {
-        newProfile->setProperty(Profile::Directory, workdir);
-        shouldUseNewProfile = true;
-    }
-
     // Create the new session
     Profile::Ptr theProfile = shouldUseNewProfile ? newProfile : baseProfile;
     Session *session = window->createSession(theProfile, QString());
+
+    const QString wdirOptionName(QStringLiteral("workdir"));
+    auto it = tokens.constFind(wdirOptionName);
+    const QString workingDirectory = it != tokens.cend() ? it.value() : m_parser->value(wdirOptionName);
+
+    if (!workingDirectory.isEmpty()) {
+        session->setInitialWorkingDirectory(workingDirectory);
+    }
 
     if (m_parser->isSet(QStringLiteral("noclose"))) {
         session->setAutoClose(false);
@@ -424,12 +377,12 @@ void Application::createTabFromArgs(MainWindow *window, const QHash<QString, QSt
 MainWindow *Application::processWindowArgs(bool &createdNewMainWindow)
 {
     MainWindow *window = nullptr;
+
     if (m_parser->isSet(QStringLiteral("new-tab"))) {
-        QListIterator<QWidget *> iter(QApplication::topLevelWidgets());
-        iter.toBack();
-        while (iter.hasPrevious()) {
-            window = qobject_cast<MainWindow *>(iter.previous());
-            if (window != nullptr) {
+        const QList<QWidget *> list = QApplication::topLevelWidgets();
+        for (auto it = list.crbegin(), endIt = list.crend(); it != endIt; ++it) {
+            window = qobject_cast<MainWindow *>(*it);
+            if (window) {
                 break;
             }
         }
@@ -451,8 +404,7 @@ MainWindow *Application::processWindowArgs(bool &createdNewMainWindow)
         }
         if (m_parser->isSet(QStringLiteral("show-tabbar"))) {
             window->viewManager()->setNavigationVisibility(ViewManager::AlwaysShowNavigation);
-        }
-        else if (m_parser->isSet(QStringLiteral("hide-tabbar"))) {
+        } else if (m_parser->isSet(QStringLiteral("hide-tabbar"))) {
             window->viewManager()->setNavigationVisibility(ViewManager::AlwaysHideNavigation);
         }
     }
@@ -461,26 +413,20 @@ MainWindow *Application::processWindowArgs(bool &createdNewMainWindow)
 
 // Loads a profile.
 // If --profile <name> is given, loads profile <name>.
-// If --fallback-profile is given, loads profile FALLBACK/.
+// If --builtin-profile is given, loads built-in profile.
 // Else loads the default profile.
 Profile::Ptr Application::processProfileSelectArgs()
 {
-    Profile::Ptr defaultProfile = ProfileManager::instance()->defaultProfile();
-
     if (m_parser->isSet(QStringLiteral("profile"))) {
-        Profile::Ptr profile = ProfileManager::instance()->loadProfile(
-            m_parser->value(QStringLiteral("profile")));
+        Profile::Ptr profile = ProfileManager::instance()->loadProfile(m_parser->value(QStringLiteral("profile")));
         if (profile) {
             return profile;
         }
-    } else if (m_parser->isSet(QStringLiteral("fallback-profile"))) {
-        Profile::Ptr profile = ProfileManager::instance()->loadProfile(QStringLiteral("FALLBACK/"));
-        if (profile) {
-            return profile;
-        }
+    } else if (m_parser->isSet(QStringLiteral("builtin-profile"))) {
+        // no need to check twice: built-in and default profiles are always available
+        return ProfileManager::instance()->builtinProfile();
     }
-
-    return defaultProfile;
+    return ProfileManager::instance()->defaultProfile();
 }
 
 bool Application::processHelpArgs()
@@ -507,11 +453,10 @@ void Application::listAvailableProfiles()
 
 void Application::listProfilePropertyInfo()
 {
-    Profile::Ptr tempProfile = ProfileManager::instance()->defaultProfile();
-    const QStringList names = tempProfile->propertiesInfoList();
+    const std::vector<std::string> &properties = Profile::propertiesInfoList();
 
-    for (const QString &name : names) {
-        printf("%s\n", name.toLocal8Bit().constData());
+    for (const auto &prop : properties) {
+        printf("%s\n", prop.c_str());
     }
 }
 
@@ -522,23 +467,11 @@ Profile::Ptr Application::processProfileChangeArgs(Profile::Ptr baseProfile)
     Profile::Ptr newProfile = Profile::Ptr(new Profile(baseProfile));
     newProfile->setHidden(true);
 
-    // change the initial working directory
-    if (m_parser->isSet(QStringLiteral("workdir"))) {
-        newProfile->setProperty(Profile::Directory, m_parser->value(QStringLiteral("workdir")));
-        shouldUseNewProfile = true;
-    }
-
     // temporary changes to profile options specified on the command line
     const QStringList profileProperties = m_parser->values(QStringLiteral("p"));
     for (const QString &value : profileProperties) {
         ProfileCommandParser parser;
-
-        QHashIterator<Profile::Property, QVariant> iter(parser.parse(value));
-        while (iter.hasNext()) {
-            iter.next();
-            newProfile->setProperty(iter.key(), iter.value());
-        }
-
+        newProfile->assignProperties(parser.parse(value));
         shouldUseNewProfile = true;
     }
 
@@ -547,8 +480,7 @@ Profile::Ptr Application::processProfileChangeArgs(Profile::Ptr baseProfile)
         // Example: konsole -e man ls
         QString commandExec = m_customCommand[0];
         QStringList commandArguments(m_customCommand);
-        if ((m_customCommand.size() == 1)
-            && (QStandardPaths::findExecutable(commandExec).isEmpty())) {
+        if ((m_customCommand.size() == 1) && (QStandardPaths::findExecutable(commandExec).isEmpty())) {
             // Example: konsole -e "man ls"
             ShellCommand shellCommand(commandExec);
             commandExec = shellCommand.command();
@@ -577,13 +509,14 @@ void Application::startBackgroundMode(MainWindow *window)
         return;
     }
 
-    KActionCollection* collection = window->actionCollection();
-    QAction* action = collection->addAction(QStringLiteral("toggle-background-window"));
+#if HAVE_DBUS
+    KActionCollection *collection = window->actionCollection();
+    QAction *action = collection->addAction(QStringLiteral("toggle-background-window"));
     action->setObjectName(QStringLiteral("Konsole Background Mode"));
     action->setText(i18nc("@item", "Toggle Background Window"));
-    KGlobalAccel::self()->setGlobalShortcut(action, QKeySequence(Konsole::ACCEL | Qt::SHIFT | Qt::Key_F12));
+    KGlobalAccel::self()->setGlobalShortcut(action, QKeySequence(Konsole::ACCEL | Qt::Key_F12));
     connect(action, &QAction::triggered, this, &Application::toggleBackgroundInstance);
-
+#endif
     _backgroundInstance = window;
 }
 
@@ -610,7 +543,8 @@ void Application::slotActivateRequested(QStringList args, const QString & /*work
 
     m_customCommand = getCustomCommand(args);
 
-    // We can't re-use QCommandLineParser instances, it preserves earlier parsed values
+    // We can't reuse QCommandLineParser instances, it preserves earlier
+    // parsed values
     auto parser = new QCommandLineParser;
     populateCommandLineParser(parser);
     parser->parse(args);
@@ -619,3 +553,4 @@ void Application::slotActivateRequested(QStringList args, const QString & /*work
     newInstance();
 }
 
+#include "moc_Application.cpp"

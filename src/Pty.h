@@ -9,17 +9,23 @@
 #define PTY_H
 
 // Qt
+#include <QProcess>
 #include <QSize>
-
-// KDE
-#include <KPtyProcess>
 
 // Konsole
 #include "konsoleprivate_export.h"
 
-class QStringList;
+#ifndef Q_OS_WIN
+// KDE
+#include <KPtyProcess>
+#else
+#include <QObject>
 
-namespace Konsole {
+#include "ptyqt/iptyprocess.h"
+#endif
+
+namespace Konsole
+{
 /**
  * The Pty class is used to start the terminal process,
  * send data to it, receive data from it and manipulate
@@ -33,7 +39,13 @@ namespace Konsole {
  * To start the terminal process, call the start() method
  * with the program name and appropriate arguments.
  */
-class KONSOLEPRIVATE_EXPORT Pty : public KPtyProcess
+#ifdef Q_OS_WIN
+#define ParentClass QObject
+#else
+#define ParentClass KPtyProcess
+#endif
+
+class KONSOLEPRIVATE_EXPORT Pty : public ParentClass
 {
     Q_OBJECT
 
@@ -57,6 +69,7 @@ public:
 
     ~Pty() override;
 
+#ifndef Q_OS_WIN
     /**
      * Starts the terminal process.
      *
@@ -70,6 +83,22 @@ public:
      * should include an assignment for the TERM environment variable.
      */
     int start(const QString &program, const QStringList &arguments, const QStringList &environment);
+#else
+    /**
+     * Starts the terminal process.
+     *
+     * Returns 0 if the process was started successfully or non-zero
+     * otherwise.
+     *
+     * @param program Path to the program to start
+     * @param arguments Arguments to pass to the program being started
+     * @param workingDir initial working directory
+     * @param environment A list of key=value pairs which will be added
+     * to the environment for the new process.  At the very least this
+     * should include an assignment for the TERM environment variable.
+     */
+    int start(const QString &program, const QStringList &arguments, const QString &workingDir, const QStringList &environment, int cols, int lines);
+#endif
 
     /** Control whether the pty device is writeable by group members. */
     void setWriteable(bool writeable);
@@ -85,13 +114,16 @@ public:
     bool flowControlEnabled() const;
 
     /**
-     * Sets the size of the window (in columns and lines of characters)
-     * used by this teletype.
+     * Sets the size of the window (in columns and lines of characters,
+     * and width and height in pixels) used by this teletype.
      */
-    void setWindowSize(int columns, int lines);
+    void setWindowSize(int columns, int lines, int width, int height);
 
-    /** Returns the size of the window used by this teletype.  See setWindowSize() */
+    /** Returns the size of the window used by this teletype in characters.  See setWindowSize() */
     QSize windowSize() const;
+
+    /** Returns the size of the window used by this teletype in pixels.  See setWindowSize() */
+    QSize pixelSize() const;
 
     /**
      * Sets the special character for erasing previous not-yet-erased character.
@@ -122,6 +154,47 @@ public:
      */
     void closePty();
 
+#ifdef Q_OS_WIN
+    int processId() const
+    {
+        if (m_proc && m_proc->isAvailable()) {
+            return m_proc->pid();
+        }
+        return 0;
+    }
+
+    bool isRunning() const
+    {
+        return processId() > 0;
+    }
+
+    QString errorString() const
+    {
+        if (m_proc) {
+            return m_proc->lastError();
+        }
+        return QStringLiteral("Conhost failed to start");
+    }
+
+    bool kill()
+    {
+        if (m_proc) {
+            return m_proc->kill();
+        }
+        return false;
+    }
+
+    int exitCode() const
+    {
+        if (m_proc) {
+            return m_proc->exitCode();
+        }
+        return -1;
+    }
+
+    Q_SIGNAL void finished(int exitCode, QProcess::ExitStatus);
+#endif
+
 public Q_SLOTS:
     /**
      * Put the pty into UTF-8 mode on systems which support it.
@@ -146,9 +219,6 @@ Q_SIGNALS:
      */
     void receivedData(const char *buffer, int length);
 
-protected:
-    void setupChildProcess() override;
-
 private Q_SLOTS:
     // called when data is received from the terminal process
     void dataReceived();
@@ -162,10 +232,17 @@ private:
 
     int _windowColumns;
     int _windowLines;
+    int _windowWidth;
+    int _windowHeight;
     char _eraseChar;
-    bool _xonXoff;
+    bool _xon;
     bool _utf8;
+#ifdef Q_OS_WIN
+    std::unique_ptr<IPtyProcess> m_proc;
+#endif
 };
 }
+
+#undef ParentClass
 
 #endif // PTY_H

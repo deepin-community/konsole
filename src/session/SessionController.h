@@ -9,10 +9,10 @@
 #define SESSIONCONTROLLER_H
 
 // Qt
-#include <QSet>
 #include <QPointer>
-#include <QString>
 #include <QRegularExpression>
+#include <QSet>
+#include <QString>
 
 // KDE
 #include <KXMLGUIClient>
@@ -20,10 +20,11 @@
 #include <memory>
 
 // Konsole
-#include "SessionDisplayConnection.h"
-#include "ViewProperties.h"
 #include "Enumeration.h"
 #include "Session.h"
+#include "SessionDisplayConnection.h"
+#include "ViewProperties.h"
+#include "konsoleprivate_export.h"
 
 class QAction;
 class QTextCodec;
@@ -34,8 +35,10 @@ class QUrl;
 class KCodecAction;
 class QAction;
 class KActionMenu;
+class KSelectAction;
 
-namespace Konsole {
+namespace Konsole
+{
 class EditProfileDialog;
 class EscapeSequenceUrlFilter;
 class FileFilter;
@@ -49,6 +52,8 @@ class SessionGroup;
 class TerminalDisplay;
 class UrlFilter;
 class ColorFilter;
+class HotSpot;
+class SaveHistoryAutoTask;
 
 /**
  * Provides the menu actions to manipulate a single terminal session and view pair.
@@ -63,7 +68,7 @@ class ColorFilter;
  * which contains the view to plug the controller's actions into the menu when
  * the view is focused.
  */
-class KONSOLESESSION_EXPORT SessionController : public ViewProperties, public KXMLGUIClient
+class KONSOLEPRIVATE_EXPORT SessionController : public ViewProperties, public KXMLGUIClient
 {
     Q_OBJECT
 
@@ -76,7 +81,7 @@ public:
         CopyInputToSelectedTabsMode = 1,
 
         /** Do not copy keyboard input to other tabs */
-        CopyInputToNoneMode = 2
+        CopyInputToNoneMode = 2,
     };
 
     /**
@@ -141,6 +146,26 @@ public:
     bool isReadOnly() const;
     bool isCopyInputActive() const;
 
+    /* Set/reset selection mode */
+    void setSelectMode(bool mode);
+
+    /* Send notification when a shell prompt is displayed */
+    void notifyPrompt();
+
+    void setVisible(QString name, bool visible);
+
+    bool isMonitorOnce() const
+    {
+        return _monitorOnce;
+    };
+
+    const SessionGroup *copyToGroup() const
+    {
+        return _copyToGroup;
+    }
+
+    KSelectAction *copyInputActions();
+
 Q_SIGNALS:
     /**
      * Emitted when the view associated with the controller is focused.
@@ -150,6 +175,13 @@ Q_SIGNALS:
     void viewFocused(SessionController *controller);
 
     void rawTitleChanged();
+
+    /*
+     * Emitted when the user requests to split the view from the context menu.
+     */
+
+    void requestSplitViewLeftRight();
+    void requestSplitViewTopBotton();
 
     /**
      * Emitted when the current working directory of the session associated with
@@ -172,6 +204,11 @@ Q_SIGNALS:
      */
     void requestPrint();
 
+    /**
+     * Emitted when the TerminalDisplay is drag-and-dropped to a new window.
+     */
+    void viewDragAndDropped(SessionController *controller);
+
 public Q_SLOTS:
     /**
      * Issues a command to the session to navigate to the specified URL.
@@ -192,7 +229,7 @@ public Q_SLOTS:
     /**
      * update actions which are closely related with the selected text.
      */
-    void selectionChanged(const QString &selectedText);
+    void selectionChanged(const bool selectionEmpty);
 
     /**
      * close the associated session. This might involve user interaction for
@@ -212,47 +249,63 @@ public Q_SLOTS:
     /** Close the incremental search */
     void searchClosed(); // called when the user clicks on the
 
+    void copyInputToAllTabs();
+    void copyInputToSelectedTabs(QList<Session *> *sessions = nullptr);
+    void copyInputToNone();
+
 private Q_SLOTS:
     // menu item handlers
     void openBrowser();
     void copy();
+    void copyInput();
+    void copyOutput();
+    void copyInputOutput();
     void paste();
     void selectAll();
+    void selectMode();
     void selectLine();
     void pasteFromX11Selection(); // shortcut only
     void copyInputActionsTriggered(QAction *action);
-    void copyInputToAllTabs();
-    void copyInputToSelectedTabs();
-    void copyInputToNone();
     void editCurrentProfile();
-    void changeCodec(QTextCodec *codec);
+    void nextProfile();
+    void prevProfile();
+    void changeCodec(const QByteArray &codec);
     void enableSearchBar(bool showSearchBar);
     void searchHistory(bool showSearchBar);
     void searchBarEvent();
     void searchFrom();
     void findNextInHistory();
     void findPreviousInHistory();
+    void updateMenuIconsAccordingToReverseSearchSetting();
     void changeSearchMatch();
+    void autoSaveHistory();
+    void stopAutoSaveHistory();
     void saveHistory();
     void showHistoryOptions();
     void clearHistory();
     void clearHistoryAndReset();
+    void monitorOnce(bool once);
+    void monitorPrompt(bool monitor);
     void monitorActivity(bool monitor);
     void monitorSilence(bool monitor);
     void monitorProcessFinish(bool monitor);
     void renameSession();
     void switchProfile(const QExplicitlySharedDataPointer<Profile> &profile);
-    void handleWebShortcutAction();
+
+    // Set the action text to either "Edit" or "Create New" Profile
+    void setEditProfileActionText(const QExplicitlySharedDataPointer<Profile> &profile);
+    void handleWebShortcutAction(QAction *action);
     void configureWebShortcuts();
     void sendSignal(QAction *action);
     void sendForegroundColor(uint terminator);
     void sendBackgroundColor(uint terminator);
-    void toggleReadOnly();
+    void toggleReadOnly(QAction *action);
+    void toggleAllowMouseTracking(QAction *action);
 
     // other
     void setupSearchBar();
     void prepareSwitchProfileMenu();
-    void updateCodecAction(QTextCodec *codec);
+    void updateCodecAction(const QByteArray &codec);
     void showDisplayContextMenu(const QPoint &position);
     void movementKeyFromSearchBarReceived(QKeyEvent *event);
     void sessionNotificationsChanged(Session::Notification notification, bool enabled);
@@ -261,7 +314,8 @@ private Q_SLOTS:
     void searchTextChanged(const QString &text);
     void searchCompleted(bool success);
 
-    void updateFilterList(const QExplicitlySharedDataPointer<Profile> &profile); // Called when the profile has changed, so we might need to change the list of filters
+    void updateFilterList(
+        const QExplicitlySharedDataPointer<Profile> &profile); // Called when the profile has changed, so we might need to change the list of filters
 
     void viewFocusChangeHandler(bool focused);
     void interactionHandler();
@@ -272,7 +326,7 @@ private Q_SLOTS:
     void highlightMatches(bool highlight);
     void scrollBackOptionsChanged(int mode, int lines);
     void sessionResizeRequest(const QSize &size);
-    void trackOutput(QKeyEvent *event);  // move view to end of current output
+    void trackOutput(QKeyEvent *event); // move view to end of current output
     // when a key press occurs in the
     // display area
 
@@ -282,7 +336,7 @@ private Q_SLOTS:
     void zmodemUpload();
 
     // update actions related with selected text
-    void updateCopyAction(const QString &selectedText);
+    void updateCopyAction(const bool selectionEmpty);
     void updateWebSearchMenu();
 
 private:
@@ -292,9 +346,10 @@ private:
     // text - pattern to search for
     // direction - value from SearchHistoryTask::SearchDirection enum to specify
     //             the search direction
-    void beginSearch(const QString &text, Enum::SearchDirection direction);
+    void beginSearch(const QString &text, Enum::SearchDirection direction, bool noWrap);
     QRegularExpression regexpFromSearchBarOptions() const;
     bool reverseSearchChecked() const;
+    bool noWrapChecked() const;
     void setupCommonActions();
     void setupExtraActions();
     void removeSearchFilter(); // remove and delete the current search filter if set
@@ -320,6 +375,7 @@ private:
     ColorFilter *_colorFilter;
 
     QAction *_copyInputToAllTabsAction;
+    KSelectAction *_copyInputActions;
 
     QAction *_findAction;
     QAction *_findNextAction;
@@ -338,6 +394,8 @@ private:
     bool _listenForScreenWindowUpdates;
     bool _preventClose;
 
+    bool _selectionEmpty;
+    bool _selectionChanged;
     QString _selectedText;
 
     QAction *_showMenuAction;
@@ -354,11 +412,20 @@ private:
 
     QString _previousForegroundProcessName;
     bool _monitorProcessFinish;
+    bool _monitorOnce;
     EscapeSequenceUrlFilter *_escapedUrlFilter;
 
     std::unique_ptr<KXMLGUIBuilder> _clientBuilder;
+
+    QSharedPointer<HotSpot> _currentHotSpot;
+
+    QAction *_startAutoSaveAction;
+    QAction *_stopAutoSaveAction;
+    QPointer<SaveHistoryAutoTask> _autoSaveTask;
+
+    bool _addedHamburgerMenu;
 };
 
 }
 
-#endif //SESSIONCONTROLLER_H
+#endif // SESSIONCONTROLLER_H

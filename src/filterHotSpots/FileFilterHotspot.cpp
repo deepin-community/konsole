@@ -7,47 +7,50 @@
 
 #include "FileFilterHotspot.h"
 
-#include <QApplication>
 #include <QAction>
+#include <QApplication>
 #include <QBuffer>
 #include <QClipboard>
+#include <QDrag>
+#include <QKeyEvent>
 #include <QMenu>
-#include <QTimer>
-#include <QToolTip>
+#include <QMimeData>
 #include <QMimeDatabase>
 #include <QMouseEvent>
-#include <QKeyEvent>
 #include <QRegularExpression>
-#include <QDrag>
-#include <QMimeData>
+#include <QTimer>
+#include <QToolTip>
 
 #include <KIO/ApplicationLauncherJob>
 #include <KIO/OpenUrlJob>
 
-#include <KIO/JobUiDelegate>
-#include <KLocalizedString>
 #include <KFileItemListProperties>
+#include <KIO/JobUiDelegateFactory>
+#include <KLocalizedString>
 #include <KMessageBox>
 #include <KShell>
 
-#include "konsoledebug.h"
 #include "KonsoleSettings.h"
+#include "konsoledebug.h"
 #include "profile/Profile.h"
 #include "session/SessionManager.h"
 #include "terminalDisplay/TerminalDisplay.h"
 
 using namespace Konsole;
 
-
-FileFilterHotSpot::FileFilterHotSpot(int startLine, int startColumn, int endLine, int endColumn,
-                                     const QStringList &capturedTexts, const QString &filePath,
+FileFilterHotSpot::FileFilterHotSpot(int startLine,
+                                     int startColumn,
+                                     int endLine,
+                                     int endColumn,
+                                     const QStringList &capturedTexts,
+                                     const QString &filePath,
                                      Session *session)
-  : RegExpFilterHotSpot(startLine, startColumn, endLine, endColumn, capturedTexts),
-    _filePath(filePath),
-    _session(session),
-    _thumbnailFinished(false)
+    : RegExpFilterHotSpot(startLine, startColumn, endLine, endColumn, capturedTexts)
+    , _filePath(filePath)
+    , _session(session)
+    , _thumbnailFinished(false)
 {
-    setType(Link);
+    setType(File);
 }
 
 void FileFilterHotSpot::activate(QObject *)
@@ -74,9 +77,9 @@ void FileFilterHotSpot::activate(QObject *)
     // Output of e.g.:
     // - grep with line numbers: "path/to/some/file:123:"
     //   grep with long lines e.g. "path/to/some/file:123:void blah" i.e. no space after 123:
-    // - compiler errors with line/column numbers: "/path/to/file.cpp:123:123:"
+    // - compiler errors with line/column numbers: "/path/to/file.cpp:123:123:" or "/path/to/file.cpp:123:123"
     // - ctest failing unit tests: "/path/to/file(204)"
-    static const QRegularExpression re(QStringLiteral(R"foo([:\(](\d+)(?:\)\])?(?::(\d+):|:[^\d]*)?$)foo"));
+    static const QRegularExpression re(QStringLiteral(R"foo([:\(](\d+)(?:\)\])?(?::(\d+):?|:[^\d]*)?$)foo"));
     const QRegularExpressionMatch match = re.match(_filePath);
     if (match.hasMatch()) {
         // The file path without the ":123" ... etc part
@@ -109,8 +112,7 @@ void FileFilterHotSpot::activate(QObject *)
     // There was no match, i.e. regular url "path/to/file"
     // Clean up the file path; the second branch in the regex is for "path/to/file:"
     QString path(_filePath);
-    static const QRegularExpression cleanupRe(QStringLiteral(R"foo((:\d+[:]?|:)$)foo"),
-                                              QRegularExpression::DontCaptureOption);
+    static const QRegularExpression cleanupRe(QStringLiteral(R"foo((:\d+[:]?|:)$)foo"), QRegularExpression::DontCaptureOption);
     path.remove(cleanupRe);
     if (!editorExecPath.isEmpty()) { // Use the editor from the profile settings
         const QString fCmd = editorExecPath + QLatin1Char(' ') + path;
@@ -123,7 +125,7 @@ void FileFilterHotSpot::activate(QObject *)
 void FileFilterHotSpot::openWithSysDefaultApp(const QString &filePath) const
 {
     auto *job = new KIO::OpenUrlJob(QUrl::fromLocalFile(filePath));
-    job->setUiDelegate(new KIO::JobUiDelegate(KJobUiDelegate::AutoHandlingEnabled, QApplication::activeWindow()));
+    job->setUiDelegate(KIO::createDefaultJobUiDelegate(KJobUiDelegate::AutoHandlingEnabled, QApplication::activeWindow()));
     job->setRunExecutables(false); // Always open scripts, shell/python/perl... etc, as text
     job->start();
 }
@@ -152,9 +154,9 @@ void FileFilterHotSpot::openWithEditorFromProfile(const QString &fullCmd, const 
     connect(job, &KJob::result, this, [this, path, job]() {
         if (job->error() != 0) {
             // TODO: use KMessageWidget (like the "terminal is read-only" message)
-            KMessageBox::sorry(QApplication::activeWindow(),
-                i18n("Could not open file with the text editor specified in the profile settings;\n"
-                     "it will be opened with the system default editor."));
+            KMessageBox::information(QApplication::activeWindow(),
+                                     i18n("Could not open file with the text editor specified in the profile settings;\n"
+                                          "it will be opened with the system default editor."));
 
             openWithSysDefaultApp(path);
         }
@@ -168,48 +170,53 @@ FileFilterHotSpot::~FileFilterHotSpot() = default;
 QList<QAction *> FileFilterHotSpot::actions()
 {
     QAction *action = new QAction(i18n("Copy Location"), this);
-    action->setIcon(QIcon::fromTheme(QStringLiteral("edit-copy")));
+    action->setIcon(QIcon::fromTheme(QStringLiteral("edit-copy-path")));
     connect(action, &QAction::triggered, this, [this] {
         QGuiApplication::clipboard()->setText(_filePath);
     });
     return {action};
 }
 
-void FileFilterHotSpot::setupMenu(QMenu *menu)
+QList<QAction *> FileFilterHotSpot::setupMenu(QMenu *menu)
 {
+    if (!_menuActions)
+        _menuActions = new KFileItemActions;
+    const QList<QAction *> currentActions = menu->actions();
+
     const KFileItem fileItem(QUrl::fromLocalFile(_filePath));
     const KFileItemList itemList({fileItem});
     const KFileItemListProperties itemProperties(itemList);
-    _menuActions.setParent(this);
-    _menuActions.setItemListProperties(itemProperties);
-    _menuActions.addOpenWithActionsTo(menu);
+    _menuActions->setParent(this);
+    _menuActions->setItemListProperties(itemProperties);
 
-    // Here we added the actions to the last part of the menu, but we need to move them up.
-    // TODO: As soon as addOpenWithActionsTo accepts a index, change this.
-    // https://bugs.kde.org/show_bug.cgi?id=423765
-    QAction *firstAction = menu->actions().at(0);
-    for (auto *action : menu->actions()) {
-        if (action->text().toLower().remove(QLatin1Char('&')).contains(i18n("open with"))) {
-            menu->removeAction(action);
-            menu->insertAction(firstAction, action);
-        }
+    const QList<QAction *> actionList = menu->actions();
+    _menuActions->insertOpenWithActionsTo(!actionList.isEmpty() ? actionList.at(0) : nullptr, menu, QStringList());
+
+    QList<QAction *> addedActions = menu->actions();
+    // addedActions will only contain the open-with actions
+    for (auto *act : currentActions) {
+        addedActions.removeOne(act);
     }
-    auto *separator = new QAction(this);
-    separator->setSeparator(true);
-    menu->insertAction(firstAction, separator);
+
+    return addedActions;
 }
 
 // Static variables for the HotSpot
 bool FileFilterHotSpot::_canGenerateThumbnail = false;
 QPointer<KIO::PreviewJob> FileFilterHotSpot::_previewJob;
 
-void FileFilterHotSpot::requestThumbnail(Qt::KeyboardModifiers modifiers, const QPoint &pos) {
+void FileFilterHotSpot::requestThumbnail(Qt::KeyboardModifiers modifiers, const QPoint &pos)
+{
+    if (!KonsoleSettings::self()->enableThumbnails()) {
+        return;
+    }
+
     _canGenerateThumbnail = true;
     _eventModifiers = modifiers;
     _eventPos = pos;
 
     // Defer the real creation of the thumbnail by a few msec.
-    QTimer::singleShot(250, this, [this]{
+    QTimer::singleShot(250, this, [this] {
         thumbnailRequested();
     });
 }
@@ -223,7 +230,7 @@ void FileFilterHotSpot::stopThumbnailGeneration()
     }
 }
 
-void FileFilterHotSpot::showThumbnail(const KFileItem& item, const QPixmap& preview)
+void FileFilterHotSpot::showThumbnail(const KFileItem &item, const QPixmap &preview)
 {
     if (!_canGenerateThumbnail) {
         return;
@@ -234,13 +241,13 @@ void FileFilterHotSpot::showThumbnail(const KFileItem& item, const QPixmap& prev
     QBuffer buffer(&data);
     preview.save(&buffer, "PNG", 100);
 
-    const auto tooltipString = QStringLiteral("<img src='data:image/png;base64, %0'>")
-        .arg(QString::fromLocal8Bit(data.toBase64()));
+    const auto tooltipString = QStringLiteral("<img src='data:image/png;base64, %0'>").arg(QString::fromLocal8Bit(data.toBase64()));
 
     QToolTip::showText(_thumbnailPos, tooltipString, qApp->focusWidget());
 }
 
-void FileFilterHotSpot::thumbnailRequested() {
+void FileFilterHotSpot::thumbnailRequested()
+{
     if (!_canGenerateThumbnail) {
         return;
     }
@@ -265,7 +272,7 @@ void FileFilterHotSpot::thumbnailRequested() {
     _thumbnailFinished = false;
 
     // Show a "Loading" if Preview takes a long time.
-    QTimer::singleShot(10, this, [this]{
+    QTimer::singleShot(10, this, [this] {
         if (_previewJob == nullptr) {
             return;
         }
@@ -276,7 +283,7 @@ void FileFilterHotSpot::thumbnailRequested() {
 
     _previewJob = new KIO::PreviewJob(KFileItemList({fileItem()}), QSize(size, size));
     connect(_previewJob, &KIO::PreviewJob::gotPreview, this, &FileFilterHotSpot::showThumbnail);
-    connect(_previewJob, &KIO::PreviewJob::failed, this, []{
+    connect(_previewJob, &KIO::PreviewJob::failed, this, [] {
         qCDebug(KonsoleDebug) << "Error generating the preview" << _previewJob->errorString();
         QToolTip::hideText();
     });
@@ -293,7 +300,7 @@ KFileItem FileFilterHotSpot::fileItem() const
 void FileFilterHotSpot::mouseEnterEvent(TerminalDisplay *td, QMouseEvent *ev)
 {
     HotSpot::mouseEnterEvent(td, ev);
-    requestThumbnail(ev->modifiers(), ev->globalPos());
+    requestThumbnail(ev->modifiers(), ev->globalPosition().toPoint());
 }
 
 void FileFilterHotSpot::mouseLeaveEvent(TerminalDisplay *td, QMouseEvent *ev)
@@ -302,12 +309,11 @@ void FileFilterHotSpot::mouseLeaveEvent(TerminalDisplay *td, QMouseEvent *ev)
     stopThumbnailGeneration();
 }
 
-void FileFilterHotSpot::keyPressEvent(Konsole::TerminalDisplay* td, QKeyEvent* ev)
+void FileFilterHotSpot::keyPressEvent(Konsole::TerminalDisplay *td, QKeyEvent *ev)
 {
     HotSpot::keyPressEvent(td, ev);
     requestThumbnail(ev->modifiers(), QCursor::pos());
 }
-
 
 bool FileFilterHotSpot::hasDragOperation() const
 {
@@ -323,3 +329,5 @@ void FileFilterHotSpot::startDrag()
     drag->setMimeData(mimeData);
     drag->exec(Qt::CopyAction);
 }
+
+#include "moc_FileFilterHotspot.cpp"

@@ -21,8 +21,8 @@
 
 using namespace Konsole;
 
-HistoryScrollFile::HistoryScrollFile() :
-    HistoryScroll(new HistoryTypeFile())
+HistoryScrollFile::HistoryScrollFile()
+    : HistoryScroll(new HistoryTypeFile())
 {
 }
 
@@ -45,18 +45,24 @@ int HistoryScrollFile::getLineLen(const int lineno) const
 
 bool HistoryScrollFile::isWrappedLine(const int lineno) const
 {
-    return (getLineProperty(lineno) & LINE_WRAPPED) > 0;
+    return (getLineProperty(lineno).flags.f.wrapped) > 0;
 }
 
 LineProperty HistoryScrollFile::getLineProperty(const int lineno) const
 {
     if (lineno >= 0 && lineno <= getLines()) {
-        LineProperty flag = 0;
-        _lineflags.get(reinterpret_cast<char *>(&flag), sizeof(unsigned char),
-                       (lineno) * sizeof(unsigned char));
+        LineProperty flag = LineProperty();
+        _lineflags.get(reinterpret_cast<char *>(&flag), sizeof(LineProperty), (lineno) * sizeof(LineProperty));
         return flag;
     }
-    return 0;
+    return LineProperty();
+}
+
+void HistoryScrollFile::setLineProperty(const int lineno, LineProperty prop)
+{
+    if (lineno >= 0 && lineno <= getLines()) {
+        _lineflags.set(reinterpret_cast<char *>(&prop), sizeof(LineProperty), (lineno) * sizeof(LineProperty));
+    }
 }
 
 qint64 HistoryScrollFile::startOfLine(const int lineno) const
@@ -88,7 +94,7 @@ void HistoryScrollFile::addLine(LineProperty lineProperty)
 {
     qint64 locn = _cells.len();
     _index.add(reinterpret_cast<char *>(&locn), sizeof(qint64));
-    _lineflags.add(reinterpret_cast<char *>(&lineProperty), sizeof(char));
+    _lineflags.add(reinterpret_cast<char *>(&lineProperty), sizeof(LineProperty));
 }
 
 void HistoryScrollFile::removeCells()
@@ -102,10 +108,10 @@ void HistoryScrollFile::removeCells()
     }
     res = qMax(0, getLines() - 1);
     _index.removeLast(res * sizeof(qint64));
-    _lineflags.removeLast(res * sizeof(unsigned char));
+    _lineflags.removeLast(res * sizeof(LineProperty));
 }
 
-int HistoryScrollFile::reflowLines(const int columns)
+int Konsole::HistoryScrollFile::reflowLines(const int columns, std::map<int, int> *)
 {
     auto reflowFile = std::make_unique<HistoryFile>();
     reflowData newLine;
@@ -135,12 +141,15 @@ int HistoryScrollFile::reflowLines(const int columns)
         }
 
         // Now reflow the lines
-        while (reflowLineLen(startLine, endLine) > columns && !(lineProperty & (LINE_DOUBLEHEIGHT_BOTTOM | LINE_DOUBLEHEIGHT_TOP))) {
+        while (reflowLineLen(startLine, endLine) > columns && !(lineProperty.flags.f.doubleheight_bottom | lineProperty.flags.f.doubleheight_top)) {
             startLine += (qint64)columns * sizeof(Character);
-            setNewLine(newLine, startLine, lineProperty | LINE_WRAPPED);
+            lineProperty.flags.f.wrapped = 1;
+            setNewLine(newLine, startLine, lineProperty);
+            lineProperty.resetStarts();
             reflowFile->add(reinterpret_cast<const char *>(&newLine), sizeof(reflowData));
         }
-        setNewLine(newLine, endLine, lineProperty & ~LINE_WRAPPED);
+        lineProperty.flags.f.wrapped = 0;
+        setNewLine(newLine, endLine, lineProperty);
         reflowFile->add(reinterpret_cast<const char *>(&newLine), sizeof(reflowData));
         currentPos++;
     }
@@ -149,7 +158,7 @@ int HistoryScrollFile::reflowLines(const int columns)
     if (getLines() > MAX_REFLOW_LINES) {
         currentPos = getLines() - MAX_REFLOW_LINES;
         _index.removeLast(currentPos * sizeof(qint64));
-        _lineflags.removeLast(currentPos * sizeof(char));
+        _lineflags.removeLast(currentPos * sizeof(LineProperty));
     } else {
         _index.removeLast(0);
         _lineflags.removeLast(0);
@@ -161,7 +170,7 @@ int HistoryScrollFile::reflowLines(const int columns)
     while (currentPos < totalLines) {
         reflowFile->get(reinterpret_cast<char *>(&newLine), sizeof(reflowData), currentPos * sizeof(reflowData));
 
-        _lineflags.add(reinterpret_cast<char *>(&newLine.lineFlag), sizeof(char));
+        _lineflags.add(reinterpret_cast<char *>(&newLine.lineFlag), sizeof(LineProperty));
         _index.add(reinterpret_cast<char *>(&newLine.index), sizeof(qint64));
         currentPos++;
     }

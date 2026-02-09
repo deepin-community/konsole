@@ -9,36 +9,30 @@
 // Own
 #include "KeyboardTranslatorManager.h"
 
-#include "FallbackKeyboardTranslator.h"
 #include "KeyboardTranslatorReader.h"
 #include "KeyboardTranslatorWriter.h"
 
-#include "../konsoledebug.h"
-
 // Qt
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QDir>
 #include <QStandardPaths>
 
 using namespace Konsole;
 
-KeyboardTranslatorManager::KeyboardTranslatorManager() :
-    _haveLoadedAll(false),
-    _fallbackTranslator(nullptr),
-    _translators(QHash<QString, KeyboardTranslator *>())
+KeyboardTranslatorManager::KeyboardTranslatorManager()
+    : _haveLoadedAll(false)
+    , _translators(QHash<QString, KeyboardTranslator *>())
 {
-    _fallbackTranslator = new FallbackKeyboardTranslator();
 }
 
 KeyboardTranslatorManager::~KeyboardTranslatorManager()
 {
     qDeleteAll(_translators);
-    delete _fallbackTranslator;
 }
 
 Q_GLOBAL_STATIC(KeyboardTranslatorManager, theKeyboardTranslatorManager)
-KeyboardTranslatorManager* KeyboardTranslatorManager::instance()
+KeyboardTranslatorManager *KeyboardTranslatorManager::instance()
 {
     return theKeyboardTranslatorManager;
 }
@@ -48,8 +42,7 @@ void KeyboardTranslatorManager::addTranslator(KeyboardTranslator *translator)
     _translators.insert(translator->name(), translator);
 
     if (!saveTranslator(translator)) {
-        qCDebug(KonsoleDebug) << "Unable to save translator" << translator->name()
-                              << "to disk.";
+        qCDebug(KonsoleKeyTrDebug) << "Unable to save translator" << translator->name() << "to disk.";
     }
 }
 
@@ -63,7 +56,7 @@ bool KeyboardTranslatorManager::deleteTranslator(const QString &name)
         _translators.remove(name);
         return true;
     }
-    qCDebug(KonsoleDebug) << "Failed to remove translator - " << path;
+    qCDebug(KonsoleKeyTrDebug) << "Failed to remove translator - " << path;
     return false;
 }
 
@@ -75,24 +68,32 @@ bool KeyboardTranslatorManager::isTranslatorDeletable(const QString &name) const
 
 bool KeyboardTranslatorManager::isTranslatorResettable(const QString &name) const
 {
-    const QStringList &paths = QStandardPaths::locateAll(QStandardPaths::GenericDataLocation, QStringLiteral("konsole/") + name + QStringLiteral(".keytab"));
-
-    return (paths.count() > 1);
+    auto foundFiles = QStandardPaths::locateAll(QStandardPaths::GenericDataLocation, QStringLiteral("konsole/") + name + QStringLiteral(".keytab")).count();
+    if (QFile::exists(QStringLiteral(":/konsole/keyboard-layouts/") + name + QStringLiteral(".keytab"))) {
+        ++foundFiles;
+    }
+    return (foundFiles > 1);
 }
 
 const QString KeyboardTranslatorManager::findTranslatorPath(const QString &name) const
 {
-    return QStandardPaths::locate(QStandardPaths::GenericDataLocation, QStringLiteral("konsole/") + name + QStringLiteral(".keytab"));
+    auto file = QStandardPaths::locate(QStandardPaths::GenericDataLocation, QStringLiteral("konsole/") + name + QStringLiteral(".keytab"));
+
+    // fallback to bundled ones
+    if (file.isEmpty() && QFile::exists(QStringLiteral(":/konsole/keyboard-layouts/") + name + QStringLiteral(".keytab"))) {
+        file = QStringLiteral(":/konsole/keyboard-layouts/") + name + QStringLiteral(".keytab");
+    }
+
+    return file;
 }
 
 void KeyboardTranslatorManager::findTranslators()
 {
-    QStringList list;
-    const QStringList dirs = QStandardPaths::locateAll(QStandardPaths::GenericDataLocation, QStringLiteral("konsole"),
-                                                       QStandardPaths::LocateDirectory);
-    list.reserve(dirs.size());
+    QStringList dirs = QStandardPaths::locateAll(QStandardPaths::GenericDataLocation, QStringLiteral("konsole"), QStandardPaths::LocateDirectory);
+    dirs.append(QStringLiteral(":/konsole/keyboard-layouts")); // fallback to bundled ones
 
-    for (const QString &dir : dirs) {
+    QStringList list;
+    for (const QString &dir : std::as_const(dirs)) {
         const QStringList fileNames = QDir(dir).entryList(QStringList() << QStringLiteral("*.keytab"));
         for (const QString &file : fileNames) {
             list.append(dir + QLatin1Char('/') + file);
@@ -102,7 +103,7 @@ void KeyboardTranslatorManager::findTranslators()
     // add the name of each translator to the list and associated
     // the name with a null pointer to indicate that the translator
     // has not yet been loaded from disk
-    for (const QString &translatorPath : qAsConst(list)) {
+    for (const QString &translatorPath : std::as_const(list)) {
         QString name = QFileInfo(translatorPath).completeBaseName();
 
         if (!_translators.contains(name)) {
@@ -128,7 +129,7 @@ const KeyboardTranslator *KeyboardTranslatorManager::findTranslator(const QStrin
     if (translator != nullptr) {
         _translators[name] = translator;
     } else if (!name.isEmpty()) {
-        qCDebug(KonsoleDebug) << "Unable to load translator" << name;
+        qCDebug(KonsoleKeyTrDebug) << "Unable to load translator" << name;
     }
 
     return translator;
@@ -136,8 +137,7 @@ const KeyboardTranslator *KeyboardTranslatorManager::findTranslator(const QStrin
 
 bool KeyboardTranslatorManager::saveTranslator(const KeyboardTranslator *translator)
 {
-    const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
-                        + QStringLiteral("/konsole/");
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/konsole/");
     QDir().mkpath(dir);
     const QString path = dir + translator->name() + QStringLiteral(".keytab");
 
@@ -145,8 +145,7 @@ bool KeyboardTranslatorManager::saveTranslator(const KeyboardTranslator *transla
 
     QFile destination(path);
     if (!destination.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        qCDebug(KonsoleDebug) << "Unable to save keyboard translation:"
-                              << destination.errorString();
+        qCDebug(KonsoleKeyTrDebug) << "Unable to save keyboard translation:" << destination.errorString();
         return false;
     }
 
@@ -176,8 +175,7 @@ KeyboardTranslator *KeyboardTranslatorManager::loadTranslator(const QString &nam
     return loadTranslator(&source, name);
 }
 
-KeyboardTranslator *KeyboardTranslatorManager::loadTranslator(QIODevice *source,
-                                                              const QString &name)
+KeyboardTranslator *KeyboardTranslatorManager::loadTranslator(QIODevice *source, const QString &name)
 {
     auto translator = new KeyboardTranslator(name);
     KeyboardTranslatorReader reader(source);
@@ -197,13 +195,25 @@ KeyboardTranslator *KeyboardTranslatorManager::loadTranslator(QIODevice *source,
 
 const KeyboardTranslator *KeyboardTranslatorManager::defaultTranslator()
 {
+    // Note that as of 24.08, all keytab files are bundled into the
+    // executable via qrc.  Hence there should be no way for this code
+    // to not find the default translator.
+    //
     // Try to find the default.keytab file if it exists, otherwise
     // fall back to the internal hard-coded fallback translator
-    const KeyboardTranslator *translator = findTranslator(QStringLiteral("default"));
-    if (translator == nullptr) {
-        translator = _fallbackTranslator;
+    auto translator = findTranslator(QStringLiteral("default"));
+    if (translator != nullptr) {
+        return translator;
     }
-    return translator;
+
+    auto fallback = new KeyboardTranslator(QStringLiteral("fallback"));
+    fallback->setDescription(QStringLiteral("Fallback Keyboard Translator"));
+    // Key "TAB" should send out '\t'
+    KeyboardTranslator::Entry entry;
+    entry.setKeyCode(Qt::Key_Tab);
+    entry.setText("\t");
+    fallback->addEntry(entry);
+    return fallback;
 }
 
 const QStringList KeyboardTranslatorManager::allTranslators()

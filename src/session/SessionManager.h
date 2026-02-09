@@ -10,25 +10,24 @@
 #define SESSIONMANAGER_H
 
 // Qt
+#include <QExplicitlySharedDataPointer>
 #include <QHash>
 #include <QList>
-#include <QExplicitlySharedDataPointer>
 
 // TODO: Move the Property away from Profile.h
 #include "profile/Profile.h"
 
-#include "konsolesession_export.h"
-
 class KConfig;
 
-namespace Konsole {
+namespace Konsole
+{
 class Session;
 class Profile;
 
 /**
  * Manages running terminal sessions.
  */
-class KONSOLESESSION_EXPORT SessionManager : public QObject
+class KONSOLEPRIVATE_EXPORT SessionManager : public QObject
 {
     Q_OBJECT
 
@@ -67,7 +66,7 @@ public:
     Session *createSession(QExplicitlySharedDataPointer<Profile> profile = QExplicitlySharedDataPointer<Profile>());
 
     /** Sets the profile associated with a session. */
-    void setSessionProfile(Session *session,QExplicitlySharedDataPointer<Profile> profile);
+    void setSessionProfile(Session *session, QExplicitlySharedDataPointer<Profile> profile);
 
     /** Returns the profile associated with a session. */
     QExplicitlySharedDataPointer<Profile> sessionProfile(Session *session) const;
@@ -80,7 +79,7 @@ public:
     // System session management
     void saveSessions(KConfig *config);
     void restoreSessions(KConfig *config);
-    int  getRestoreId(Session *session);
+    int getRestoreId(Session *session);
     Session *idToSession(int id);
     bool isClosingAllSessions() const;
 
@@ -100,7 +99,7 @@ protected Q_SLOTS:
     void sessionTerminated(Session *session);
 
 private Q_SLOTS:
-    void sessionProfileCommandReceived(const QString &text);
+    void sessionProfileCommandReceived(Session *session, const QString &text);
 
     void profileChanged(const QExplicitlySharedDataPointer<Profile> &profile);
 
@@ -124,9 +123,9 @@ private:
     QHash<Session *, QExplicitlySharedDataPointer<Profile>> _sessionProfiles;
     QHash<Session *, QExplicitlySharedDataPointer<Profile>> _sessionRuntimeProfiles;
     QHash<Session *, int> _restoreMapping;
-    bool _isClosingAllSessions;
+    bool _isClosingAllSessions = false;
 };
 
 }
 
-#endif //SESSIONMANAGER_H
+#endif // SESSIONMANAGER_H

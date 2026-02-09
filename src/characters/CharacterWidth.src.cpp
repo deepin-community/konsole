@@ -3,6 +3,7 @@
 
     SPDX-License-Identifier: GPL-2.0-or-later
 */
+/* clang-format off */
 «*NOTE:-----------------------------------------------------------------------*»
 // Typing in "«" and "»" characters in some keyboard layouts (X11):
 //
@@ -33,16 +34,15 @@
 //
 
 #include "CharacterWidth.h"
-#include "konsolecharacters_export.h"
-
 
 struct Range {
     uint first, last;
 };
+/* clang-format on */
 
 struct RangeLut {
     int8_t width;
-    const Range * const lut;
+    const Range *const lut;
     int size;
 };
 
@@ -50,7 +50,7 @@ enum {
     InvalidWidth = INT8_MIN,
 };
 
-
+/* clang-format off */
 static constexpr const int8_t DIRECT_LUT[] = {«!fmt "% d":«direct-lut:
     «!repeat 32:«:«»,»»
 »»};
@@ -65,21 +65,22 @@ static constexpr const RangeLut RANGE_LUT_LIST[] = {«ranges-lut-list:
     «:{«!fmt "% d":«width»», «!fmt "%-16s":«name»», «size»},»
 »};
 static constexpr const int RANGE_LUT_LIST_SIZE = «ranges-lut-list-size»;
+/* clang-format on */
 
-
-int KONSOLECHARACTERS_EXPORT characterWidth(uint ucs4) {
-    if(Q_LIKELY(ucs4 < sizeof(DIRECT_LUT))) {
+int characterWidth(uint ucs4)
+{
+    if (Q_LIKELY(ucs4 < sizeof(DIRECT_LUT))) {
         return DIRECT_LUT[ucs4];
     }
 
-    for(auto rl = RANGE_LUT_LIST; rl->lut != nullptr; ++rl) {
+    for (auto rl = RANGE_LUT_LIST; rl->lut != nullptr; ++rl) {
         int l = 0;
         int r = rl->size - 1;
-        while(l <= r) {
+        while (l <= r) {
             const int m = (l + r) / 2;
-            if(rl->lut[m].last < ucs4) {
+            if (rl->lut[m].last < ucs4) {
                 l = m + 1;
-            } else if(rl->lut[m].first > ucs4) {
+            } else if (rl->lut[m].first > ucs4) {
                 r = m - 1;
             } else {
                 return rl->width;
@@ -89,4 +90,3 @@ int KONSOLECHARACTERS_EXPORT characterWidth(uint ucs4) {
 
     return RANGE_LUT_LIST[RANGE_LUT_LIST_SIZE - 1].width;
 }
-

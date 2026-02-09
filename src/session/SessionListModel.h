@@ -13,7 +13,8 @@
 #include <QAbstractListModel>
 #include <QVariant>
 
-namespace Konsole {
+namespace Konsole
+{
 class Session;
 
 /**
@@ -53,11 +54,11 @@ protected:
     }
 
 private Q_SLOTS:
-    void sessionFinished();
+    void sessionFinished(Session *session);
 
 private:
     QList<Session *> _sessions;
 };
 }
 
-#endif //SESSIONLISTMODEL_H
+#endif // SESSIONLISTMODEL_H
